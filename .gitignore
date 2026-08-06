@@ -1,0 +1,18 @@
+# Dependencies and build output
+node_modules/
+dist/
+.angular/
+out-tsc/
+
+# Editor and operating-system files
+.vscode/
+.idea/
+*.log
+.DS_Store
+
+# Environment-specific values
+.env
+.env.*
+
+# Local reference uploads
+upload/

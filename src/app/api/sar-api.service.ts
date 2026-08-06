@@ -1,0 +1,171 @@
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
+import {
+  ActiveIntakeQuestionnaire,
+  AssessmentCreateRequest,
+  AssessmentCreateResponse,
+  AssessmentDetails,
+  AiAnalysisResponse,
+  DashboardFilterOptions,
+  DashboardSarRequestFilters,
+  DashboardSarRequestPage,
+  DashboardSummary,
+  AssessmentDocument,
+  AssessmentDocumentList,
+  DocumentChecklist,
+  IntakeOverview,
+  InherentRiskResponse,
+  IntakeQuestionUpdateRequest,
+  IntakeQuestionUpdateResponse,
+  ReportPreview,
+  VendorReputationCurrentStatus,
+  VendorReputationLiveEvidence,
+  VendorReputationView
+} from './api.models';
+
+@Injectable({ providedIn: 'root' })
+export class SarApiService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = environment.apiBaseUrl.replace(/\/$/, '');
+
+  getActiveIntakeQuestionnaire(): Observable<ActiveIntakeQuestionnaire> {
+    return this.http.get<ActiveIntakeQuestionnaire>(`${this.baseUrl}/api/v1/questionnaires/intake/active`);
+  }
+
+  createAssessment(payload: AssessmentCreateRequest, idempotencyKey = crypto.randomUUID()): Observable<AssessmentCreateResponse> {
+    const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
+    return this.http.post<AssessmentCreateResponse>(`${this.baseUrl}/api/v1/assessments`, payload, { headers });
+  }
+
+  updateQuestionResponse(assessmentId: string, questionId: string, payload: IntakeQuestionUpdateRequest): Observable<IntakeQuestionUpdateResponse> {
+    return this.http.patch<IntakeQuestionUpdateResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/questions/${questionId}`, payload);
+  }
+
+  getIntakeOverview(assessmentId: string): Observable<IntakeOverview> {
+    return this.http.get<IntakeOverview>(
+      `${this.baseUrl}/api/v1/assessments/${assessmentId}/intake`
+    );
+  }
+
+  getAssessmentDetails(assessmentId: string): Observable<AssessmentDetails> {
+    return this.http.get<AssessmentDetails>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/details`);
+  }
+
+  getAiAnalysis(assessmentId: string): Observable<AiAnalysisResponse> {
+    return this.http.get<AiAnalysisResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/ai-analysis`);
+  }
+
+  getInherentRisk(assessmentId: string): Observable<InherentRiskResponse> {
+    return this.http.get<InherentRiskResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/inherent-risk`);
+  }
+
+  calculateInherentRisk(assessmentId: string, idempotencyKey = crypto.randomUUID()): Observable<unknown> {
+    return this.http.post(
+      `${this.baseUrl}/api/v1/assessments/${assessmentId}/inherent-risk/calculate`,
+      {},
+      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) }
+    );
+  }
+
+  getVendorReputationCurrent(assessmentId: string): Observable<VendorReputationCurrentStatus> {
+    return this.http.get<VendorReputationCurrentStatus>(
+      `${this.baseUrl}/api/v1/assessments/${assessmentId}/vendor-reputation/current`
+    );
+  }
+
+  getReportPreview(assessmentId: string): Observable<ReportPreview> {
+    return this.http.get<ReportPreview>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/report-preview`);
+  }
+
+  getDocumentChecklist(assessmentId: string): Observable<DocumentChecklist> {
+    return this.http.get<DocumentChecklist>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist`);
+  }
+
+  getAssessmentDocuments(assessmentId: string): Observable<AssessmentDocumentList> {
+    return this.http.get<AssessmentDocumentList>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents`);
+  }
+
+  uploadAssessmentDocument(assessmentId: string, file: File, documentType = 'Unclassified'): Observable<AssessmentDocument> {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<AssessmentDocument>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents`, body, { params: new HttpParams().set('system_document_type', documentType) });
+  }
+
+  getReportMetadata(reportId: string): Observable<{ originalFilename?: string; contentType?: string }> {
+    return this.http.get<{ originalFilename?: string; contentType?: string }>(`${this.baseUrl}/api/v1/reports/${reportId}`);
+  }
+
+  downloadPdfReport(reportId: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/api/v1/reports/${reportId}/download`, { responseType: 'blob' });
+  }
+
+  downloadDocxReport(reportId: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/api/v1/reports/${reportId}`, { responseType: 'blob' });
+  }
+
+  getVendorReputationView(jobId: string): Observable<VendorReputationView> {
+    return this.http.get<VendorReputationView>(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/view`);
+  }
+
+  getVendorReputationLiveEvidence(jobId: string): Observable<VendorReputationLiveEvidence> {
+    return this.http.get<VendorReputationLiveEvidence>(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/evidence`);
+  }
+
+  runVendorReputation(assessmentId: string, idempotencyKey = crypto.randomUUID()): Observable<unknown> {
+    return this.http.post(
+      `${this.baseUrl}/api/v1/assessments/${assessmentId}/vendor-reputation/run`,
+      {},
+      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) }
+    );
+  }
+
+  verifyVendorTrustCenter(jobId: string, trustCenterUrl: string, idempotencyKey = crypto.randomUUID()): Observable<unknown> {
+    return this.http.post(
+      `${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/trust-center/verify`,
+      { trust_center_url: trustCenterUrl },
+      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) }
+    );
+  }
+
+  submitVendorHitlReview(jobId: string, payload: { soc2_reviewer_status: string | null; iso27001_reviewer_status: string | null; reviewer_remarks: string | null }): Observable<unknown> {
+    return this.http.post(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/hitl-review`, payload);
+  }
+
+  getDashboardSummary(): Observable<DashboardSummary> {
+    return this.http.get<DashboardSummary>(`${this.baseUrl}/api/v1/dashboard/summary`);
+  }
+
+  getDashboardFilterOptions(): Observable<DashboardFilterOptions> {
+    return this.http.get<DashboardFilterOptions>(`${this.baseUrl}/api/v1/dashboard/filter-options`);
+  }
+
+  getDashboardSarRequests(filters: DashboardSarRequestFilters): Observable<DashboardSarRequestPage> {
+    let params = new HttpParams()
+      .set('page', filters.page)
+      .set('pageSize', filters.pageSize);
+
+    const optionalFilters: Record<string, string | undefined> = {
+      search: filters.search,
+      vendor: filters.vendor,
+      product: filters.product,
+      status: filters.status,
+      assigneeUserId: filters.assigneeUserId,
+      risk: filters.risk,
+      fromDate: filters.fromDate,
+      toDate: filters.toDate
+    };
+
+    for (const [name, value] of Object.entries(optionalFilters)) {
+      if (value) {
+        params = params.set(name, value);
+      }
+    }
+
+    return this.http.get<DashboardSarRequestPage>(
+      `${this.baseUrl}/api/v1/dashboard/sar-requests`,
+      { params }
+    );
+  }
+}
