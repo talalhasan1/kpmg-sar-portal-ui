@@ -1905,10 +1905,14 @@ body:has(.assessment-page) {
   color: #527086;
   font-size: 8px;
 }
+.assessment-page .screenshot-question input,
 .assessment-page .screenshot-question select,
 .assessment-page .screenshot-question textarea {
   border-color: #d1e0ea;
   background: rgba(248, 252, 255, 0.94);
+}
+.assessment-page .screenshot-question input {
+  min-height: 42px;
 }
 .assessment-page .screenshot-question select {
   min-height: 42px;
@@ -4320,6 +4324,7 @@ body:has(.sar-detail-page) {
 :root[data-theme='dark'] .assessment-page .section-eyebrow { color:#7ecff2 !important; }
 :root[data-theme='dark'] .assessment-page .screenshot-question { background:#0d2231 !important; border-color:#315870 !important; }
 :root[data-theme='dark'] .assessment-page .screenshot-question:focus-within { background:#143349 !important; border-color:#60c7f3 !important; }
+:root[data-theme='dark'] .assessment-page .screenshot-question input,
 :root[data-theme='dark'] .assessment-page .screenshot-question select,
 :root[data-theme='dark'] .assessment-page .screenshot-question textarea { background:#091b28 !important; border-color:#426e87 !important; color:#edf8fd !important; }
 :root[data-theme='dark'] .assessment-page .domain-badge { background:#183d53 !important; color:#89d7f7 !important; }

@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { AccountInfo, AuthenticationResult, PublicClientApplication } from '@azure/msal-browser';
+import { AccountInfo, PublicClientApplication } from '@azure/msal-browser';
 import { environment } from '../../environments/environment';
 
 type Claims = Record<string, unknown>;
@@ -40,7 +40,10 @@ export class EntraAuthService {
   async signIn(returnUrl = '/workspace'): Promise<void> {
     if (!this.client) return;
     sessionStorage.setItem('sar.auth.returnUrl', returnUrl);
-    await this.client.loginRedirect({ scopes: environment.apiScopes, redirectStartPage: window.location.href });
+    await this.client.loginRedirect({
+      scopes: environment.apiScopes.length ? environment.apiScopes : ['openid', 'profile'],
+      redirectStartPage: window.location.href
+    });
   }
 
   async signOut(): Promise<void> {
