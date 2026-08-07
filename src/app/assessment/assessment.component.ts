@@ -1,7 +1,8 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { Router } from '@angular/router';
+import { finalize, switchMap } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
 import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, BlankQuestionSection } from '../api/api.models';
@@ -18,7 +19,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
         <p class="overview-subtitle">Complete the intake assessment and SAR triage questions below.</p>
       </div>
       <div class="overview-actions">
-        <button type="button" class="button calculate" (click)="scrollToTriage()">Calculate<br>Inherent Risk <span>→</span></button>
+        <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire">{{ loading ? 'Saving & starting risk analysis…' : 'Save & calculate inherent risk' }}</button>
       </div>
     </section>
 
@@ -30,7 +31,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
     }
 
     @if (questionnaire) {
-      <form [formGroup]="questionnaireForm" (ngSubmit)="submitAssessment()">
+      <form id="assessment-form" [formGroup]="questionnaireForm" (ngSubmit)="submitAssessment()">
         <section class="screenshot-section assessment-identifiers">
           <header class="section-bar">
             <div class="section-bar-title">
@@ -79,10 +80,6 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
             </div>
           </section>
         }
-        <div class="assessment-final-actions">
-          <span>Complete all required responses, then save the assessment.</span>
-          <button type="submit" class="button primary" [disabled]="loading">{{ loading ? 'Saving…' : 'Save form' }}</button>
-        </div>
       </form>
     }
     </main>
@@ -90,6 +87,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
 })
 export class AssessmentComponent implements OnInit {
   private readonly api = inject(SarApiService);
+  private readonly router = inject(Router);
   questionnaire: ActiveIntakeQuestionnaire | null = null;
   questionnaireForm = new FormGroup<Record<string, FormControl<string>>>({});
   loading = false; error = ''; success = '';
@@ -129,7 +127,6 @@ export class AssessmentComponent implements OnInit {
   controlFor(q: BlankQuestion): FormControl<string> { return this.questionnaireForm.controls[q.questionId]; }
   sectionTitle(code: string | null): string { return code === 'hosting_data' ? 'Hosting & Data' : code === 'triage' ? 'SAR Triage' : this.formatName(code); }
   formatName(value: string | null): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Assessment'; }
-  scrollToTriage(): void { document.getElementById('triage')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   saveForm(): void { this.submitAssessment(); }
   submitAssessment(): void {
     if (!this.questionnaire) return;
@@ -144,6 +141,7 @@ export class AssessmentComponent implements OnInit {
         : { questionId: question.questionId, answerValue: value });
       return items;
     }, []);
+    let createdAssessmentId: string | null = null;
     this.api.createAssessment({
       intakeQuestionnaireVersionId: this.questionnaire.intakeQuestionnaireVersionId,
       triageQuestionnaireVersionId: this.questionnaire.triageQuestionnaireVersionId,
@@ -151,6 +149,17 @@ export class AssessmentComponent implements OnInit {
       vendorName: this.vendorNameControl.value.trim(),
       productName: this.productNameControl.value.trim(),
       responses
-    }).pipe(finalize(() => this.loading = false)).subscribe({ next: result => this.success = `Assessment ${result.assessmentId} was created successfully.`, error: () => this.error = 'Assessment submission failed. Please review the API response and try again.' });
+    }).pipe(
+      switchMap(result => {
+        createdAssessmentId = result.assessmentId;
+        return this.api.calculateInherentRisk(result.assessmentId);
+      }),
+      finalize(() => this.loading = false)
+    ).subscribe({
+      next: () => this.router.navigate(['/sar', createdAssessmentId]),
+      error: () => this.error = createdAssessmentId
+        ? 'The assessment was saved, but inherent risk analysis could not be started. Open the assessment from the workspace and try again.'
+        : 'Assessment submission failed. Please review the API response and try again.'
+    });
   }
 }

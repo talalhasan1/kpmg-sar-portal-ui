@@ -145,6 +145,8 @@ export interface DashboardFilterOptions {
 
 export interface DashboardSarRequest {
   sarId: string;
+  sarReference?: string | null;
+  referenceId?: string | null;
   product: string;
   vendor: string | null;
   category: string | null;

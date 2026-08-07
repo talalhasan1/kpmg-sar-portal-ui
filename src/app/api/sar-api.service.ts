@@ -113,6 +113,10 @@ export class SarApiService {
     return this.http.post<AssessmentDocument>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents`, body, { params: new HttpParams().set('system_document_type', documentType) });
   }
 
+  deleteAssessmentDocument(assessmentId: string, documentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents/${documentId}`);
+  }
+
   getReportMetadata(reportId: string): Observable<ReportMetadata> {
     return this.http.get<ReportMetadata>(`${this.baseUrl}/api/v1/reports/${reportId}`);
   }

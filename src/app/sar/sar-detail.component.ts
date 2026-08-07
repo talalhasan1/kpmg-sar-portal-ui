@@ -59,13 +59,6 @@ type InherentRiskPollingResult = AssessmentDetails | null;
           >
             <span>INHERENT RISK</span>
             <strong>{{ assessment.risk?.level ? (assessment.risk!.level | titlecase) : 'Pending' }}</strong>
-            <p>
-              @if (assessment.risk?.score !== null && assessment.risk?.score !== undefined) {
-                Score {{ assessment.risk!.score | number:'1.0-0' }} / 100
-              } @else {
-                Not yet calculated
-              }
-            </p>
           </div>
           </section>
         </section>
@@ -97,11 +90,10 @@ type InherentRiskPollingResult = AssessmentDetails | null;
               <div class="intake-overview-intro">
                 <div>
                   <p class="section-kicker">SUBMITTED RESPONSES</p>
-                  <h2>Intake overview</h2>
+                  <div class="intake-heading-row"><h2>Intake overview</h2><span class="read-only-chip"><span></span>Read-only responses</span></div>
                   <p class="muted">Review the submitted business, hosting, and security context for this request.</p>
                 </div>
                 <div class="intake-mode-actions">
-                  <span class="read-only-chip"><span></span>Read-only responses</span>
                   <button type="button" class="calculate-risk-button" (click)="calculateInherentRisk()" [disabled]="!canCalculateInherentRisk()"><span aria-hidden="true">✦</span>{{ calculatingRisk() ? 'Calculating…' : 'Calculate inherent risk' }}</button>
                 </div>
               </div>
@@ -300,42 +292,43 @@ type InherentRiskPollingResult = AssessmentDetails | null;
               @if (checklistSuccess()) { <div class="checklist-success">{{ checklistSuccess() }}</div> }
               @if (loadingChecklist()) { <div class="detail-inline-loading"><span class="detail-loader"></span> Loading document checklist…</div> }
               @if (checklist(); as currentChecklist) {
-                <section class="checklist-summary">
-                  <strong>{{ currentChecklist.summaryText || 'Document checklist is ready for review.' }}</strong>
-                  <span>{{ missingChecklistItems().length }} document{{ missingChecklistItems().length === 1 ? '' : 's' }} still required</span>
-                  @if (isChecklistValidationQueued()) { <span>Checklist validation is in progress.</span> }
-                  @if (isReportGenerationInProgress()) { <span>Checklist accepted. Report generation is in progress.</span> }
-                  @if (isChecklistReadOnly()) { <span>Checklist review is complete and read-only.</span> }
-                </section>
-                <section class="checklist-items">
-                  @for (item of currentChecklist.items; track item.itemId) {
-                    <article [class.is-missing]="isChecklistItemMissing(item)">
-                      <div>
-                        <strong>{{ item.documentType }}</strong>
-                        <span>{{ readableStatus(item.effectiveVerdict) }}</span>
-                      </div>
-                      <small>{{ matchingDocument(item)?.original_filename || 'No current document attached' }}</small>
-                      @if (supportsChecklistUpload(item)) {
-                        <label class="checklist-upload-button" [class.is-uploading]="uploadingChecklistItemId() === item.itemId">
-                          <input type="file" (change)="uploadChecklistDocument(item, $event)" [disabled]="!canEditChecklist() || uploadingDocument()" />
-                          <span>⇧</span>{{ uploadingChecklistItemId() === item.itemId ? 'Uploading…' : 'Upload document' }}
-                        </label>
+                <section class="checklist-table-wrap" aria-label="Document checklist review">
+                  <table class="checklist-table">
+                    <colgroup><col class="checklist-col-document" /><col class="checklist-col-verdict" /><col class="checklist-col-file" /><col class="checklist-col-override" /><col class="checklist-col-upload" /></colgroup>
+                    <thead><tr><th>Document</th><th>AI verdict</th><th>Detected file</th><th>HITL override</th><th>Upload</th></tr></thead>
+                    <tbody>
+                      @for (item of currentChecklist.items; track item.itemId) {
+                        <tr [class.is-missing]="isChecklistItemMissing(item)">
+                          <td class="checklist-document"><strong>{{ item.documentType }}</strong></td>
+                          <td><span class="checklist-verdict" [class]="'checklist-verdict verdict-' + checklistVerdictClass(item.baseVerdict)">{{ readableStatus(item.baseVerdict) }}</span></td>
+                          <td class="checklist-detected-file">
+                            @if (matchingDocument(item); as document) {
+                              <span class="detected-file-line"><span class="detected-file-icon" aria-hidden="true">✓</span><span class="detected-file-name" [title]="document.original_filename">{{ document.original_filename }}</span></span>
+                              @if (canEditChecklist()) { <button type="button" class="checklist-delete-button" [disabled]="deletingDocumentId() === document.document_id" (click)="deleteChecklistDocument(document)">{{ deletingDocumentId() === document.document_id ? 'Deleting…' : 'Delete' }}</button> }
+                            } @else { <em>Missing</em> }
+                          </td>
+                          <td class="checklist-override-cell">
+                            <select [attr.aria-label]="'Override verdict for ' + item.documentType" [value]="checklistDraftFor(item).selectedVerdict" [disabled]="!canEditChecklist() || savingChecklistItemId() === item.itemId || submittingChecklistReview()" (change)="setChecklistVerdict(item.itemId, $any($event.target).value)">
+                              @for (verdict of checklistVerdicts; track verdict) { <option [value]="verdict">{{ verdict }}</option> }
+                            </select>
+                            @if (shouldShowChecklistReason(item)) {
+                              <input [attr.aria-label]="'Reason for overriding ' + item.documentType" type="text" [disabled]="!canEditChecklist() || savingChecklistItemId() === item.itemId || submittingChecklistReview()" [value]="checklistDraftFor(item).reason" placeholder="Reason (required)" (input)="setChecklistReason(item.itemId, $any($event.target).value)" />
+                            }
+                            @if (canSaveChecklistItem(item)) { <button type="button" class="checklist-save-button" (click)="saveChecklistItemReview(item)">{{ savingChecklistItemId() === item.itemId ? 'Saving…' : 'Save' }}</button> }
+                            @if (checklistItemError() === item.itemId && checklistError()) { <p class="intake-save-error" role="alert">{{ checklistError() }}</p> }
+                          </td>
+                          <td class="checklist-upload-cell">
+                            @if (supportsChecklistUpload(item)) {
+                              <label class="checklist-upload-button" [class.is-uploading]="uploadingChecklistItemId() === item.itemId" [class.is-disabled]="!canEditChecklist() || uploadingDocument()">
+                                <input type="file" (change)="uploadChecklistDocument(item, $event)" [disabled]="!canEditChecklist() || uploadingDocument()" />
+                                <span class="checklist-upload-icon" aria-hidden="true">⇧</span><span class="checklist-upload-label">{{ uploadingChecklistItemId() === item.itemId ? 'Uploading…' : matchingDocument(item) ? 'Replace' : 'Upload' }}</span>
+                              </label>
+                            } @else { <span class="checklist-upload-na">—</span> }
+                          </td>
+                        </tr>
                       }
-                      <div class="intake-answer-editor">
-                        <label [for]="'checklist-verdict-' + item.itemId">Checklist verdict</label>
-                        <select [id]="'checklist-verdict-' + item.itemId" [value]="checklistDraftFor(item).selectedVerdict" [disabled]="!canEditChecklist() || savingChecklistItemId() === item.itemId || submittingChecklistReview()" (change)="setChecklistVerdict(item.itemId, $any($event.target).value)">
-                          @for (verdict of checklistVerdicts; track verdict) {
-                            <option [value]="verdict">{{ verdict }}</option>
-                          }
-                        </select>
-                        <label [for]="'checklist-reason-' + item.itemId">Reviewer reason</label>
-                        <textarea [id]="'checklist-reason-' + item.itemId" rows="3" [disabled]="!canEditChecklist() || savingChecklistItemId() === item.itemId || submittingChecklistReview()" [value]="checklistDraftFor(item).reason" placeholder="Add rationale when overriding the generated verdict..." (input)="setChecklistReason(item.itemId, $any($event.target).value)"></textarea>
-                        @if (checklistItemError() === item.itemId && checklistError()) { <p class="intake-save-error" role="alert">{{ checklistError() }}</p> }
-                        <span class="intake-auto-save">@if (item.reviewerVerdict) { Current override: {{ item.reviewerVerdict }} } @else { Generated verdict in effect } </span>
-                        <button type="button" class="button secondary" [disabled]="!canSaveChecklistItem(item)" (click)="saveChecklistItemReview(item)">{{ savingChecklistItemId() === item.itemId ? 'Saving…' : 'Save verdict' }}</button>
-                      </div>
-                    </article>
-                  }
+                    </tbody>
+                  </table>
                 </section>
                 <div class="assessment-final-actions">
                   <span>Submit the checklist review after all required documents are present and verdict changes are saved.</span>
@@ -377,6 +370,7 @@ export class SarDetailComponent implements OnInit {
   readonly loadingChecklist = signal(false);
   readonly uploadingDocument = signal(false);
   readonly uploadingChecklistItemId = signal<string | null>(null);
+  readonly deletingDocumentId = signal<string | null>(null);
   readonly savingChecklistItemId = signal<string | null>(null);
   readonly submittingChecklistReview = signal(false);
   readonly checklistItemError = signal<string | null>(null);
@@ -451,9 +445,28 @@ export class SarDetailComponent implements OnInit {
       error: () => this.checklistError.set('The document could not be uploaded. Please review the API response and try again.')
     });
   }
+  deleteChecklistDocument(document: AssessmentDocument): void {
+    const assessmentId = this.assessmentId();
+    if (!assessmentId || !this.canEditChecklist() || !window.confirm(`Delete ${document.original_filename}?`)) return;
+    this.deletingDocumentId.set(document.document_id);
+    this.checklistError.set('');
+    this.checklistSuccess.set('');
+    this.api.deleteAssessmentDocument(assessmentId, document.document_id).pipe(
+      finalize(() => this.deletingDocumentId.set(null))
+    ).subscribe({
+      next: () => {
+        this.checklistSuccess.set(`${document.original_filename} was deleted. You can upload a replacement document now.`);
+        this.loadDocuments();
+        this.loadChecklist();
+      },
+      error: () => this.checklistError.set('The document could not be deleted. Please try again.')
+    });
+  }
   isChecklistItemMissing(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' && !this.matchingDocument(item); }
   matchingDocument(item: DocumentChecklistItem): AssessmentDocument | undefined { return this.documents().find(document => document.system_document_type === item.documentType); }
-  supportsChecklistUpload(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' || item.effectiveVerdict === 'Recommended'; }
+  supportsChecklistUpload(item: DocumentChecklistItem): boolean { return !!this.matchingDocument(item) || item.effectiveVerdict === 'Required' || item.effectiveVerdict === 'Recommended'; }
+  checklistVerdictClass(verdict: string): string { return verdict.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
+  shouldShowChecklistReason(item: DocumentChecklistItem): boolean { const draft = this.checklistDraftFor(item); return draft.selectedVerdict !== item.baseVerdict || !!draft.reason; }
   downloadReport(reportId: string | undefined): void {
     if (!reportId) return;
     this.downloadingReport.set(true);
