@@ -17,6 +17,10 @@ import {
   AssessmentDocument,
   AssessmentDocumentList,
   DocumentChecklist,
+  DocumentChecklistItem,
+  DocumentChecklistItemReviewRequest,
+  DocumentChecklistReviewSubmissionRequest,
+  DocumentChecklistReviewSubmissionResponse,
   IntakeOverview,
   InherentRiskResponse,
   IntakeQuestionUpdateRequest,
@@ -87,6 +91,14 @@ export class SarApiService {
 
   getDocumentChecklist(assessmentId: string): Observable<DocumentChecklist> {
     return this.http.get<DocumentChecklist>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist`);
+  }
+
+  createDocumentChecklistItemReview(assessmentId: string, itemId: string, payload: DocumentChecklistItemReviewRequest): Observable<DocumentChecklistItem> {
+    return this.http.post<DocumentChecklistItem>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist/items/${itemId}/reviews`, payload);
+  }
+
+  submitDocumentChecklistReview(assessmentId: string, payload: DocumentChecklistReviewSubmissionRequest): Observable<DocumentChecklistReviewSubmissionResponse> {
+    return this.http.post<DocumentChecklistReviewSubmissionResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist/review-submissions`, payload);
   }
 
   getAssessmentDocuments(assessmentId: string): Observable<AssessmentDocumentList> {

@@ -194,6 +194,7 @@ export interface AssessmentDocument {
 }
 
 export interface AssessmentDocumentList { documents: AssessmentDocument[]; }
+export type ChecklistVerdict = 'Required' | 'Recommended' | 'N/A';
 export interface DocumentChecklistItem {
   itemId: string;
   documentType: string;
@@ -204,15 +205,35 @@ export interface DocumentChecklistItem {
   detectedDocumentId: string | null;
   reviewerVerdict: string | null;
   reviewerReason: string | null;
+  vendorCertificationAutomaticStatus: string | null;
+  vendorCertificationAnalystStatus: string | null;
+  vendorCertificationEffectiveStatus: string | null;
 }
 export interface DocumentChecklist {
   runId: string;
   assessmentId: string;
+  workflowId: string;
+  workflowState: string;
   workflowVersion: number;
   status: string;
   summaryText: string | null;
+  summaryStatus: string;
   limitations: unknown[];
+  createdAt: string;
   items: DocumentChecklistItem[];
+}
+export interface DocumentChecklistItemReviewRequest {
+  reviewer_verdict: ChecklistVerdict | null;
+  reason: string | null;
+}
+export interface DocumentChecklistReviewSubmissionRequest {
+  checklistRunId: string;
+  expectedWorkflowVersion: number;
+}
+export interface DocumentChecklistReviewSubmissionResponse {
+  checklistRunId: string;
+  reviewId: string;
+  status: 'accepted';
 }
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';

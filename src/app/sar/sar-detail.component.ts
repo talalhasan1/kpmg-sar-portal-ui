@@ -2,14 +2,19 @@ import { CommonModule, DatePipe, DecimalPipe, TitleCasePipe } from '@angular/com
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { defaultIfEmpty, filter, finalize, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
-import { AssessmentDetails, AssessmentDocument, DocumentChecklist, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview } from '../api/api.models';
+import { AssessmentDetails, AssessmentDocument, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview } from '../api/api.models';
 
 interface IntakeQuestionDraft {
   selectedOptionId: string | null;
   answerValue: string;
+}
+
+interface ChecklistItemDraft {
+  selectedVerdict: ChecklistVerdict;
+  reason: string;
 }
 
 @Component({
@@ -77,7 +82,7 @@ interface IntakeQuestionDraft {
                 type="button"
                 [class.active]="activeTab() === tab"
                 [disabled]="tab === 'Assessment Report' && !canOpenReport()"
-                [attr.title]="tab === 'Assessment Report' && !canOpenReport() ? 'Complete the document checklist to unlock the report' : null"
+                [attr.title]="tab === 'Assessment Report' && !canOpenReport() ? 'The assessment report is not available yet' : null"
                 (click)="selectTab(tab)"
               >
                 {{ tab }}
@@ -273,7 +278,7 @@ interface IntakeQuestionDraft {
                     <button type="button" class="report-download-button" [disabled]="downloadingPdf() || downloadingDocx() || !assessment.report?.reportId" (click)="downloadDocx(assessment.report?.reportId)">{{ downloadingDocx() ? 'Preparing DOCX…' : '⇩ Download DOCX' }}</button>
                   </div>
                 </header>
-                @if (showChecklistNotice()) { <div class="report-checklist-notice">Checklist creation will be connected when its workflow API is available. The preview currently identifies {{ report.documentChecklist.missingRequiredCount }} required missing document{{ report.documentChecklist.missingRequiredCount === 1 ? '' : 's' }}.</div> }
+                @if (showChecklistNotice()) { <div class="report-checklist-notice">The preview currently identifies {{ report.documentChecklist.missingRequiredCount }} required missing document{{ report.documentChecklist.missingRequiredCount === 1 ? '' : 's' }}.</div> }
                 <article class="report-document">
                   <header class="report-document-title"><p>KPMG CANADA</p><h1>Pre-Final Security Assessment Report</h1><span>Inherent Risk — Stage 1</span><div class="report-document-meta"><span>Assessment ID <b>{{ report.assessmentId }}</b></span><span>Generated <b>{{ report.generatedAt | date:'d MMM y, h:mm a' }}</b></span><span>Questionnaire <b>v{{ report.assessment.questionnaireVersion || '—' }}</b></span></div></header>
                   <section class="report-section report-risk-section"><h2>Inherent Risk Assessment</h2><div class="report-risk-overview"><p>OVERALL INHERENT RISK</p><strong [class]="'report-risk-level ' + riskClass(report.riskAssessment.inherentRiskLevel)">{{ readableStatus(report.riskAssessment.inherentRiskLevel) }}</strong><span>{{ report.riskAssessment.topRiskDrivers.length }} primary risk drivers identified</span><div class="report-risk-drivers">@for (driver of report.riskAssessment.topRiskDrivers; track driver.domain) { <span [class]="'risk-' + driver.level">{{ driver.domain }}</span> }</div></div><p>{{ report.riskAssessment.executiveSummary || 'Executive summary is not available.' }}</p></section>
@@ -289,11 +294,53 @@ interface IntakeQuestionDraft {
 
           @if (activeTab() === 'Checklist') {
             <div class="tab-content checklist-content">
-              <div class="checklist-intro"><div><p class="section-kicker">DOCUMENT READINESS</p><h2>Assessment checklist</h2><p class="muted">Upload missing supporting documents before the assessment report can be opened.</p></div><label class="checklist-upload-button" [class.is-uploading]="uploadingDocument()"><input type="file" (change)="uploadChecklistDocument($event)" [disabled]="uploadingDocument()" /><span>⇧</span>{{ uploadingDocument() ? 'Uploading…' : 'Upload document' }}</label></div>
+              <div class="checklist-intro"><div><p class="section-kicker">DOCUMENT READINESS</p><h2>Assessment checklist</h2><p class="muted">Upload missing supporting documents before the assessment report can be opened.</p></div></div>
               @if (checklistError()) { <div class="detail-inline-error">{{ checklistError() }} <button type="button" (click)="loadChecklist()">Try again</button></div> }
               @if (checklistSuccess()) { <div class="checklist-success">{{ checklistSuccess() }}</div> }
               @if (loadingChecklist()) { <div class="detail-inline-loading"><span class="detail-loader"></span> Loading document checklist…</div> }
-              @if (checklist(); as currentChecklist) { <section class="checklist-summary"><strong>{{ currentChecklist.summaryText || 'Document checklist is ready for review.' }}</strong><span>{{ missingChecklistItems().length }} document{{ missingChecklistItems().length === 1 ? '' : 's' }} still required</span></section><section class="checklist-items">@for (item of currentChecklist.items; track item.itemId) { <article [class.is-missing]="isChecklistItemMissing(item)"><div><strong>{{ item.documentType }}</strong><span>{{ readableStatus(item.effectiveVerdict) }}</span></div><small>{{ item.detectedDocumentId ? 'Document attached' : 'No document attached' }}</small></article> }</section> }
+              @if (checklist(); as currentChecklist) {
+                <section class="checklist-summary">
+                  <strong>{{ currentChecklist.summaryText || 'Document checklist is ready for review.' }}</strong>
+                  <span>{{ missingChecklistItems().length }} document{{ missingChecklistItems().length === 1 ? '' : 's' }} still required</span>
+                  @if (isChecklistValidationQueued()) { <span>Checklist validation is in progress.</span> }
+                  @if (isReportGenerationInProgress()) { <span>Checklist accepted. Report generation is in progress.</span> }
+                  @if (isChecklistReadOnly()) { <span>Checklist review is complete and read-only.</span> }
+                </section>
+                <section class="checklist-items">
+                  @for (item of currentChecklist.items; track item.itemId) {
+                    <article [class.is-missing]="isChecklistItemMissing(item)">
+                      <div>
+                        <strong>{{ item.documentType }}</strong>
+                        <span>{{ readableStatus(item.effectiveVerdict) }}</span>
+                      </div>
+                      <small>{{ matchingDocument(item)?.original_filename || 'No current document attached' }}</small>
+                      @if (supportsChecklistUpload(item)) {
+                        <label class="checklist-upload-button" [class.is-uploading]="uploadingChecklistItemId() === item.itemId">
+                          <input type="file" (change)="uploadChecklistDocument(item, $event)" [disabled]="!canEditChecklist() || uploadingDocument()" />
+                          <span>⇧</span>{{ uploadingChecklistItemId() === item.itemId ? 'Uploading…' : 'Upload document' }}
+                        </label>
+                      }
+                      <div class="intake-answer-editor">
+                        <label [for]="'checklist-verdict-' + item.itemId">Checklist verdict</label>
+                        <select [id]="'checklist-verdict-' + item.itemId" [value]="checklistDraftFor(item).selectedVerdict" [disabled]="!canEditChecklist() || savingChecklistItemId() === item.itemId || submittingChecklistReview()" (change)="setChecklistVerdict(item.itemId, $any($event.target).value)">
+                          @for (verdict of checklistVerdicts; track verdict) {
+                            <option [value]="verdict">{{ verdict }}</option>
+                          }
+                        </select>
+                        <label [for]="'checklist-reason-' + item.itemId">Reviewer reason</label>
+                        <textarea [id]="'checklist-reason-' + item.itemId" rows="3" [disabled]="!canEditChecklist() || savingChecklistItemId() === item.itemId || submittingChecklistReview()" [value]="checklistDraftFor(item).reason" placeholder="Add rationale when overriding the generated verdict..." (input)="setChecklistReason(item.itemId, $any($event.target).value)"></textarea>
+                        @if (checklistItemError() === item.itemId && checklistError()) { <p class="intake-save-error" role="alert">{{ checklistError() }}</p> }
+                        <span class="intake-auto-save">@if (item.reviewerVerdict) { Current override: {{ item.reviewerVerdict }} } @else { Generated verdict in effect } </span>
+                        <button type="button" class="button secondary" [disabled]="!canSaveChecklistItem(item)" (click)="saveChecklistItemReview(item)">{{ savingChecklistItemId() === item.itemId ? 'Saving…' : 'Save verdict' }}</button>
+                      </div>
+                    </article>
+                  }
+                </section>
+                <div class="assessment-final-actions">
+                  <span>Submit the checklist review after all required documents are present and verdict changes are saved.</span>
+                  <button type="button" class="button primary" [disabled]="!canSubmitChecklistReview()" (click)="submitChecklistReview()">{{ submittingChecklistReview() ? 'Submitting…' : 'Submit Checklist Review' }}</button>
+                </div>
+              }
               <section class="checklist-documents"><h3>Uploaded documents</h3>@if (documents().length) { @for (document of documents(); track document.document_id) { <article><strong>{{ document.original_filename }}</strong><span>{{ document.system_document_type }} · {{ document.file_size_bytes / 1024 | number:'1.0-0' }} KB</span></article> } } @else { <p>No supporting documents have been uploaded yet.</p> }</section>
             </div>
           }
@@ -329,14 +376,25 @@ export class SarDetailComponent implements OnInit {
   readonly documents = signal<AssessmentDocument[]>([]);
   readonly loadingChecklist = signal(false);
   readonly uploadingDocument = signal(false);
+  readonly uploadingChecklistItemId = signal<string | null>(null);
+  readonly savingChecklistItemId = signal<string | null>(null);
+  readonly submittingChecklistReview = signal(false);
+  readonly checklistItemError = signal<string | null>(null);
+  readonly checklistDrafts = signal<Record<string, ChecklistItemDraft>>({});
+  readonly checklistVerdicts: ChecklistVerdict[] = ['Required', 'Recommended', 'N/A'];
   readonly checklistError = signal('');
   readonly checklistSuccess = signal('');
   readonly missingChecklistItems = computed(() => (this.checklist()?.items || []).filter(item => this.isChecklistItemMissing(item)));
-  readonly canOpenReport = computed(() => this.documents().length > 0 && this.missingChecklistItems().length === 0);
+  readonly hasUnsavedChecklistChanges = computed(() => (this.checklist()?.items || []).some(item => this.isChecklistItemDirty(item)));
+  readonly canEditChecklist = computed(() => this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
+  readonly isChecklistValidationQueued = computed(() => this.currentWorkflowState() === 'CHECKLIST_VALIDATION_QUEUED');
+  readonly isReportGenerationInProgress = computed(() => this.currentWorkflowState() === 'REPORT_GENERATION_IN_PROGRESS');
+  readonly isChecklistReadOnly = computed(() => this.currentWorkflowState() === 'COMPLETED' || this.currentWorkflowState() === 'COMPLETED_WITH_LIMITATIONS');
+  readonly canOpenReport = computed(() => !!this.details()?.report?.reportId);
   readonly assessmentId = signal(''); readonly loadingDetails = signal(false); readonly loadingIntake = signal(false); readonly loadingInherentRisk = signal(false); readonly error = signal(''); readonly intakeError = signal(''); readonly inherentRiskError = signal('');
   readonly displaySections = computed<IntakeOverviewSection[]>(() => { const overview = this.intake(); if (!overview) return []; const order = ['general', 'solution', 'hosting_data', 'operations', 'security_access', 'findings']; const sections = overview.sections.filter((section: IntakeOverviewSection) => section.questions.length > 0).slice().sort((first: IntakeOverviewSection, second: IntakeOverviewSection) => (order.indexOf(first.code) === -1 ? order.length : order.indexOf(first.code)) - (order.indexOf(second.code) === -1 ? order.length : order.indexOf(second.code))); if (overview.triage?.length) sections.push({ code: 'triage', title: 'SAR Triage', questions: overview.triage }); return sections; });
   ngOnInit(): void { this.assessmentId.set(this.route.snapshot.paramMap.get('id') || ''); this.loadDetails(); this.loadIntakeOverview(); this.loadInherentRisk(); this.loadChecklist(); }
-  selectTab(tab: string): void { if (tab === 'Assessment Report' && !this.canOpenReport()) { this.activeTab.set('Checklist'); this.checklistError.set('Upload and resolve all required checklist documents before opening the assessment report.'); return; } this.activeTab.set(tab); if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview(); if (tab === 'Checklist') this.loadChecklist(); }
+  selectTab(tab: string): void { if (tab === 'Assessment Report' && !this.canOpenReport()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; } this.activeTab.set(tab); if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview(); if (tab === 'Checklist') this.loadChecklist(); }
   toggleEditMode(): void { this.editMode.update(value => !value); }
   copySarId(): void {
     const sarId = this.details()?.sarReference;
@@ -350,9 +408,51 @@ export class SarDetailComponent implements OnInit {
   loadIntakeOverview(): void { const id = this.assessmentId(); if (!id) return; this.loadingIntake.set(true); this.intakeError.set(''); this.api.getIntakeOverview(id).pipe(finalize(() => this.loadingIntake.set(false))).subscribe({ next: (overview: IntakeOverview) => this.intake.set(overview), error: () => this.intakeError.set('Submitted intake responses could not be loaded.') }); }
   loadInherentRisk(): void { const id = this.assessmentId(); if (!id) return; this.loadingInherentRisk.set(true); this.inherentRiskError.set(''); this.api.getInherentRisk(id).pipe(finalize(() => this.loadingInherentRisk.set(false))).subscribe({ next: (risk: InherentRiskResponse) => this.inherentRisk.set(risk), error: () => this.inherentRiskError.set('Inherent risk analysis could not be loaded.') }); }
   loadReportPreview(): void { const id = this.assessmentId(); if (!id) return; this.loadingReportPreview.set(true); this.reportPreviewError.set(''); this.api.getReportPreview(id).pipe(finalize(() => this.loadingReportPreview.set(false))).subscribe({ next: report => this.reportPreview.set(report), error: () => this.reportPreviewError.set('The report preview could not be loaded.') }); }
-  loadChecklist(): void { const id = this.assessmentId(); if (!id) return; this.loadingChecklist.set(true); this.checklistError.set(''); this.api.getDocumentChecklist(id).pipe(finalize(() => this.loadingChecklist.set(false))).subscribe({ next: checklist => this.checklist.set(checklist), error: () => this.checklistError.set('The document checklist could not be loaded.') }); this.api.getAssessmentDocuments(id).subscribe({ next: response => this.documents.set(response.documents || []), error: () => this.checklistError.set('Uploaded documents could not be loaded.') }); }
-  uploadChecklistDocument(event: Event): void { const file = (event.target as HTMLInputElement).files?.[0]; if (!file) return; const id = this.assessmentId(); if (!id) return; this.uploadingDocument.set(true); this.checklistError.set(''); this.checklistSuccess.set(''); this.api.uploadAssessmentDocument(id, file).pipe(finalize(() => this.uploadingDocument.set(false))).subscribe({ next: () => { this.checklistSuccess.set(`${file.name} was uploaded.`); this.loadChecklist(); }, error: () => this.checklistError.set('The document could not be uploaded. Please review the API response and try again.') }); }
-  isChecklistItemMissing(item: { effectiveVerdict: string; detectedFileStatus: string; detectedDocumentId: string | null }): boolean { return !item.detectedDocumentId || /missing|required|not.?available/i.test(`${item.effectiveVerdict} ${item.detectedFileStatus}`); }
+  loadChecklist(): void {
+    const id = this.assessmentId();
+    if (!id) return;
+    this.loadingChecklist.set(true);
+    this.checklistError.set('');
+    this.api.getDocumentChecklist(id).pipe(finalize(() => this.loadingChecklist.set(false))).subscribe({
+      next: checklist => this.checklist.set(checklist),
+      error: () => this.checklistError.set('The document checklist could not be loaded.')
+    });
+    this.loadDocuments();
+  }
+  private loadDocuments(): void {
+    const id = this.assessmentId();
+    if (!id) return;
+    this.api.getAssessmentDocuments(id).subscribe({
+      next: response => this.documents.set(response.documents || []),
+      error: () => this.checklistError.set('Uploaded documents could not be loaded.')
+    });
+  }
+  uploadChecklistDocument(item: DocumentChecklistItem, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const id = this.assessmentId();
+    if (!id || !this.canEditChecklist()) return;
+    this.uploadingDocument.set(true);
+    this.uploadingChecklistItemId.set(item.itemId);
+    this.checklistError.set('');
+    this.checklistSuccess.set('');
+    this.api.uploadAssessmentDocument(id, file, item.documentType).pipe(finalize(() => {
+      this.uploadingDocument.set(false);
+      this.uploadingChecklistItemId.set(null);
+      input.value = '';
+    })).subscribe({
+      next: () => {
+        this.checklistSuccess.set(`${file.name} was uploaded.`);
+        this.loadDocuments();
+        this.loadChecklist();
+      },
+      error: () => this.checklistError.set('The document could not be uploaded. Please review the API response and try again.')
+    });
+  }
+  isChecklistItemMissing(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' && !this.matchingDocument(item); }
+  matchingDocument(item: DocumentChecklistItem): AssessmentDocument | undefined { return this.documents().find(document => document.system_document_type === item.documentType); }
+  supportsChecklistUpload(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' || item.effectiveVerdict === 'Recommended'; }
   downloadDocx(reportId: string | undefined): void {
     if (!reportId) return;
     this.downloadingDocx.set(true);
@@ -418,6 +518,99 @@ export class SarDetailComponent implements OnInit {
       error: () => this.inherentRiskError.set('Inherent risk calculation could not be requested. Please try again.')
     });
   }
+  checklistDraftFor(item: DocumentChecklistItem): ChecklistItemDraft {
+    return this.checklistDrafts()[item.itemId] || {
+      selectedVerdict: (item.reviewerVerdict || item.baseVerdict) as ChecklistVerdict,
+      reason: item.reviewerReason || ''
+    };
+  }
+  setChecklistVerdict(itemId: string, selectedVerdict: string): void {
+    this.checklistDrafts.update(drafts => ({
+      ...drafts,
+      [itemId]: { ...(drafts[itemId] || { selectedVerdict: 'Required' as ChecklistVerdict, reason: '' }), selectedVerdict: selectedVerdict as ChecklistVerdict }
+    }));
+  }
+  setChecklistReason(itemId: string, reason: string): void {
+    this.checklistDrafts.update(drafts => ({
+      ...drafts,
+      [itemId]: { ...(drafts[itemId] || { selectedVerdict: 'Required' as ChecklistVerdict, reason: '' }), reason }
+    }));
+  }
+  isChecklistItemDirty(item: DocumentChecklistItem): boolean {
+    const draft = this.checklistDraftFor(item);
+    const desiredReviewerVerdict = draft.selectedVerdict === item.baseVerdict ? null : draft.selectedVerdict;
+    const desiredReason = desiredReviewerVerdict ? draft.reason.trim() : null;
+    return desiredReviewerVerdict !== item.reviewerVerdict || desiredReason !== (item.reviewerReason || null);
+  }
+  canSaveChecklistItem(item: DocumentChecklistItem): boolean {
+    if (!this.canEditChecklist() || this.savingChecklistItemId() === item.itemId || this.submittingChecklistReview()) return false;
+    if (!this.isChecklistItemDirty(item)) return false;
+    const draft = this.checklistDraftFor(item);
+    return draft.selectedVerdict === item.baseVerdict || !!draft.reason.trim();
+  }
+  saveChecklistItemReview(item: DocumentChecklistItem): void {
+    if (!this.canSaveChecklistItem(item)) return;
+    const assessmentId = this.assessmentId();
+    if (!assessmentId) return;
+    const draft = this.checklistDraftFor(item);
+    const selectedVerdict = draft.selectedVerdict;
+    const isBaseVerdict = selectedVerdict === item.baseVerdict;
+    this.savingChecklistItemId.set(item.itemId);
+    this.checklistItemError.set(null);
+    this.checklistError.set('');
+    this.checklistSuccess.set('');
+    this.api.createDocumentChecklistItemReview(assessmentId, item.itemId, isBaseVerdict
+      ? { reviewer_verdict: null, reason: null }
+      : { reviewer_verdict: selectedVerdict, reason: draft.reason.trim() }
+    ).pipe(finalize(() => this.savingChecklistItemId.set(null))).subscribe({
+      next: updatedItem => {
+        this.replaceChecklistItem(updatedItem);
+        this.checklistDrafts.update(drafts => {
+          const next = { ...drafts };
+          delete next[item.itemId];
+          return next;
+        });
+        this.checklistSuccess.set(`Checklist verdict for ${item.documentType} was saved.`);
+      },
+      error: () => {
+        this.checklistItemError.set(item.itemId);
+        this.checklistError.set('The checklist verdict could not be saved. Review the selection and try again.');
+      }
+    });
+  }
+  canSubmitChecklistReview(): boolean {
+    const checklist = this.checklist();
+    return !!checklist
+      && this.canEditChecklist()
+      && !this.submittingChecklistReview()
+      && !this.hasUnsavedChecklistChanges()
+      && this.missingChecklistItems().length === 0;
+  }
+  submitChecklistReview(): void {
+    const assessmentId = this.assessmentId();
+    const checklist = this.checklist();
+    if (!assessmentId || !checklist) return;
+    if (!this.canEditChecklist()) { this.checklistError.set('Checklist review can only be submitted while awaiting checklist review.'); return; }
+    if (this.hasUnsavedChecklistChanges()) { this.checklistError.set('Save checklist verdict changes before submitting the checklist review.'); return; }
+    if (this.missingChecklistItems().length) { this.checklistError.set('Upload every required checklist document before submitting the checklist review.'); return; }
+
+    const submittedWorkflowVersion = checklist.workflowVersion;
+    this.submittingChecklistReview.set(true);
+    this.checklistItemError.set(null);
+    this.checklistError.set('');
+    this.checklistSuccess.set('');
+
+    this.api.submitDocumentChecklistReview(assessmentId, {
+      checklistRunId: checklist.runId,
+      expectedWorkflowVersion: checklist.workflowVersion
+    }).pipe(
+      switchMap(() => this.pollChecklistSubmission(submittedWorkflowVersion)),
+      finalize(() => this.submittingChecklistReview.set(false))
+    ).subscribe({
+      next: outcome => this.handleChecklistSubmissionOutcome(outcome, submittedWorkflowVersion),
+      error: () => this.checklistError.set('The checklist review could not be submitted. Refresh the page and try again.')
+    });
+  }
   saveAnswer(question: IntakeOverviewQuestion): void {
     const assessmentId = this.assessmentId(); const workflowVersion = this.details()?.workflow?.workflowVersion; const draft = this.draftFor(question);
     if (!assessmentId || workflowVersion === null || workflowVersion === undefined) { this.questionUpdateError.set('The assessment workflow version is unavailable. Refresh the page and try again.'); return; }
@@ -437,6 +630,67 @@ export class SarDetailComponent implements OnInit {
       };
       return { ...overview, sections: overview.sections.map(section => ({ ...section, questions: section.questions.map(updateQuestion) })), triage: overview.triage.map(updateQuestion) };
     });
+  }
+  private replaceChecklistItem(updatedItem: DocumentChecklistItem): void {
+    this.checklist.update(current => current ? {
+      ...current,
+      items: current.items.map(item => item.itemId === updatedItem.itemId ? updatedItem : item)
+    } : current);
+  }
+  private currentWorkflowState(): string | null {
+    return this.details()?.workflow?.currentState || this.checklist()?.workflowState || null;
+  }
+  private pollChecklistSubmission(submittedWorkflowVersion: number) {
+    const assessmentId = this.assessmentId();
+    return timer(0, 2000).pipe(
+      switchMap(() => this.api.getAssessmentDetails(assessmentId)),
+      tap(details => {
+        this.details.set(details);
+        if (details.workflow?.currentState === 'CHECKLIST_VALIDATION_QUEUED') {
+          this.checklistSuccess.set('Checklist validation is in progress.');
+        }
+      }),
+      takeUntil(timer(60000)),
+      filter(details => {
+        const state = details.workflow?.currentState;
+        const version = details.workflow?.workflowVersion;
+        return state === 'REPORT_GENERATION_IN_PROGRESS'
+          || state === 'COMPLETED'
+          || state === 'COMPLETED_WITH_LIMITATIONS'
+          || state === 'FAILED'
+          || (state === 'AWAITING_CHECKLIST_REVIEW' && version !== null && version !== undefined && version > submittedWorkflowVersion);
+      }),
+      take(1),
+      defaultIfEmpty(null)
+    );
+  }
+  private handleChecklistSubmissionOutcome(details: AssessmentDetails | null, submittedWorkflowVersion: number): void {
+    if (!details) {
+      this.checklistSuccess.set('Checklist review was accepted and is still processing.');
+      return;
+    }
+    const state = details.workflow?.currentState;
+    if (state === 'REPORT_GENERATION_IN_PROGRESS') {
+      this.loadDetails();
+      this.checklistSuccess.set('Checklist accepted. Report generation is in progress.');
+      return;
+    }
+    if (state === 'COMPLETED' || state === 'COMPLETED_WITH_LIMITATIONS') {
+      this.loadDetails();
+      this.checklistSuccess.set('Checklist review completed successfully.');
+      return;
+    }
+    if (state === 'AWAITING_CHECKLIST_REVIEW' && (details.workflow?.workflowVersion ?? submittedWorkflowVersion) > submittedWorkflowVersion) {
+      this.loadChecklist();
+      this.loadDocuments();
+      this.checklistError.set('Checklist validation completed and further checklist action is required.');
+      return;
+    }
+    if (state === 'FAILED') {
+      this.checklistError.set(details.workflow?.errorSummary || 'Checklist validation failed.');
+      return;
+    }
+    this.checklistSuccess.set('Checklist review was accepted and is still processing.');
   }
   readableStatus(value: string | null | undefined): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, item => item.toUpperCase()) : 'Pending'; }
   statusClass(value: string | null | undefined): string { return (value || 'pending').toLowerCase().replaceAll('_', '-'); }
