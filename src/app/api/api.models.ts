@@ -400,6 +400,20 @@ export interface VendorReputationLiveEvidence {
   structured?: VendorReputationLiveEvidenceItem[];
 }
 
+export interface ReportMetadata {
+  reportId: string;
+  assessmentId: string;
+  sourceWorkflowVersion: number;
+  reportVersion: number;
+  originalFilename: string;
+  contentType: string;
+  fileSizeBytes: number;
+  sha256: string;
+  limitations: unknown[];
+  createdAt: string;
+  staleAt: string | null;
+}
+
 export interface ReportPreviewChecklistItem {
   itemId: string;
   documentType: string;

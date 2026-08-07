@@ -25,6 +25,7 @@ import {
   InherentRiskResponse,
   IntakeQuestionUpdateRequest,
   IntakeQuestionUpdateResponse,
+  ReportMetadata,
   ReportPreview,
   VendorReputationCurrentStatus,
   VendorReputationLiveEvidence,
@@ -111,16 +112,12 @@ export class SarApiService {
     return this.http.post<AssessmentDocument>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents`, body, { params: new HttpParams().set('system_document_type', documentType) });
   }
 
-  getReportMetadata(reportId: string): Observable<{ originalFilename?: string; contentType?: string }> {
-    return this.http.get<{ originalFilename?: string; contentType?: string }>(`${this.baseUrl}/api/v1/reports/${reportId}`);
+  getReportMetadata(reportId: string): Observable<ReportMetadata> {
+    return this.http.get<ReportMetadata>(`${this.baseUrl}/api/v1/reports/${reportId}`);
   }
 
-  downloadPdfReport(reportId: string): Observable<Blob> {
+  downloadReport(reportId: string): Observable<Blob> {
     return this.http.get(`${this.baseUrl}/api/v1/reports/${reportId}/download`, { responseType: 'blob' });
-  }
-
-  downloadDocxReport(reportId: string): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/api/v1/reports/${reportId}`, { responseType: 'blob' });
   }
 
   getVendorReputationView(jobId: string): Observable<VendorReputationView> {

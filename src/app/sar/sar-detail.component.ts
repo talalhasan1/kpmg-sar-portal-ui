@@ -274,8 +274,7 @@ interface ChecklistItemDraft {
                   <div><p class="section-kicker">INITIAL SAR REPORT</p><h2>Board-ready Initial SAR Report</h2><p>Inherent Risk stage · Residual Risk is intentionally excluded.</p></div>
                   <div class="report-preview-actions">
                     <button type="button" class="report-checklist-button" (click)="showChecklistNotice.set(true)">☑ Checklist <b>{{ report.documentChecklist.missingRequiredCount }} missing</b></button>
-                    <button type="button" class="report-pdf-button" [disabled]="downloadingPdf() || downloadingDocx() || !assessment.report?.reportId" (click)="downloadPdf(assessment.report?.reportId)">{{ downloadingPdf() ? 'Preparing PDF…' : '⇩ Download PDF' }}</button>
-                    <button type="button" class="report-download-button" [disabled]="downloadingPdf() || downloadingDocx() || !assessment.report?.reportId" (click)="downloadDocx(assessment.report?.reportId)">{{ downloadingDocx() ? 'Preparing DOCX…' : '⇩ Download DOCX' }}</button>
+                    <button type="button" class="report-download-button" [disabled]="downloadingReport() || !assessment.report?.reportId" (click)="downloadReport(assessment.report?.reportId)">{{ downloadingReport() ? 'Preparing Report…' : '⇩ Download Report' }}</button>
                   </div>
                 </header>
                 @if (showChecklistNotice()) { <div class="report-checklist-notice">The preview currently identifies {{ report.documentChecklist.missingRequiredCount }} required missing document{{ report.documentChecklist.missingRequiredCount === 1 ? '' : 's' }}.</div> }
@@ -369,8 +368,7 @@ export class SarDetailComponent implements OnInit {
   readonly reportPreview = signal<ReportPreview | null>(null);
   readonly loadingReportPreview = signal(false);
   readonly reportPreviewError = signal('');
-  readonly downloadingPdf = signal(false);
-  readonly downloadingDocx = signal(false);
+  readonly downloadingReport = signal(false);
   readonly showChecklistNotice = signal(false);
   readonly checklist = signal<DocumentChecklist | null>(null);
   readonly documents = signal<AssessmentDocument[]>([]);
@@ -453,28 +451,24 @@ export class SarDetailComponent implements OnInit {
   isChecklistItemMissing(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' && !this.matchingDocument(item); }
   matchingDocument(item: DocumentChecklistItem): AssessmentDocument | undefined { return this.documents().find(document => document.system_document_type === item.documentType); }
   supportsChecklistUpload(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' || item.effectiveVerdict === 'Recommended'; }
-  downloadDocx(reportId: string | undefined): void {
+  downloadReport(reportId: string | undefined): void {
     if (!reportId) return;
-    this.downloadingDocx.set(true);
+    this.downloadingReport.set(true);
     this.reportPreviewError.set('');
-    this.api.downloadDocxReport(reportId).pipe(finalize(() => this.downloadingDocx.set(false))).subscribe({
-      next: file => this.saveReportFile(file, 'initial-sar-report.docx'),
-      error: error => this.showReportDownloadError(error, 'docx')
-    });
-  }
-  downloadPdf(reportId: string | undefined): void {
-    if (!reportId) return;
-    this.downloadingPdf.set(true);
-    this.reportPreviewError.set('');
-    this.api.downloadPdfReport(reportId).pipe(finalize(() => this.downloadingPdf.set(false))).subscribe({
-      next: file => this.saveReportFile(file, 'initial-sar-report.pdf'),
-      error: error => this.showReportDownloadError(error, 'pdf')
+    this.api.getReportMetadata(reportId).pipe(
+      switchMap(metadata => this.api.downloadReport(reportId).pipe(
+        tap(file => this.saveReportFile(file, metadata.originalFilename))
+      )),
+      finalize(() => this.downloadingReport.set(false))
+    ).subscribe({
+      next: () => {},
+      error: error => this.showReportDownloadError(error)
     });
   }
   private saveReportFile(file: Blob, filename: string): void { const url = URL.createObjectURL(file); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); }
-  private showReportDownloadError(error: unknown, format: 'pdf' | 'docx'): void { this.downloadingPdf.set(false); this.downloadingDocx.set(false); this.readApiError(error, format).then(message => this.reportPreviewError.set(message)); }
-  private async readApiError(error: unknown, format: 'pdf' | 'docx'): Promise<string> {
-    const fallback = `The ${format.toUpperCase()} report could not be downloaded.`;
+  private showReportDownloadError(error: unknown): void { this.downloadingReport.set(false); this.readApiError(error).then(message => this.reportPreviewError.set(message)); }
+  private async readApiError(error: unknown): Promise<string> {
+    const fallback = 'The report could not be downloaded.';
     if (!(error instanceof HttpErrorResponse)) return fallback;
     const payload = error.error;
     try {
