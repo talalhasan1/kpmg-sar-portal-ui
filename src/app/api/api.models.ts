@@ -9,11 +9,14 @@ export interface BlankQuestionOption {
 export interface BlankQuestion { questionId: string; questionCode: string; label: string; responseType: string; required: boolean; sectionCode: string | null; questionOrder: number | null; riskDomain: string; options: BlankQuestionOption[]; }
 export interface BlankQuestionSection { sectionCode: string | null; questions: BlankQuestion[]; }
 export interface ActiveIntakeQuestionnaire { intakeQuestionnaireVersionId: string; intakeVersion: string; triageQuestionnaireVersionId: string; triageVersion: string; sections: BlankQuestionSection[]; triage: BlankQuestion[]; }
-export interface AssessmentResponseInput { questionId: string; selectedOptionId?: string | null; answerValue?: string | null; }
-export interface AssessmentCreateRequest { intakeQuestionnaireVersionId: string; triageQuestionnaireVersionId: string; technologyName: string; vendorName?: string | null; productName?: string | null; responses: AssessmentResponseInput[]; }
+export interface AssessmentResponseInput { questionId: string; selectedOptionId?: string; answerValue?: string; }
+export interface AssessmentCreateRequest { intakeQuestionnaireVersionId: string; triageQuestionnaireVersionId: string; technologyName: string; vendorName: string; productName: string; responses: AssessmentResponseInput[]; }
 export interface AssessmentCreateResponse { assessmentId: string; workflowId: string; status: 'INTAKE_SAVED'; }
 export interface IntakeQuestionUpdateRequest { selectedOptionId?: string | null; answerValue?: string | null; reason: string; expectedWorkflowVersion: number; }
 export interface IntakeQuestionUpdateResponse { questionId: string; selectedOptionId: string | null; answerValue: string | null; responseVersion: number; updatedAt: string; status: 'saved'; }
+export interface AiAnalysisResponseUpdateInput { questionId: string; selectedOptionId?: string; answerValue?: string; reason: string; }
+export interface AiAnalysisResponsesUpdateRequest { expectedWorkflowVersion: number; responses: AiAnalysisResponseUpdateInput[]; }
+export interface AiAnalysisResponsesUpdateResponse { assessmentId: string; updatedCount: number; responseVersion: number; workflowVersion: number; status: 'recalculation_queued'; }
 
 export interface IntakeOverviewQuestionOption {
   optionId: string;
@@ -220,6 +223,15 @@ export interface AiAnalysisRunSummary {
   createdAt: string | null;
 }
 
+export interface AiAnalysisQuestionOption {
+  optionId: string;
+  optionCode: string;
+  optionLabel: string;
+  riskWeight: number | null;
+  riskBand: RiskLevel | null;
+  riskSignal: string | null;
+}
+
 export interface AiAnalysisQuestion {
   questionId: string;
   questionNumber: string;
@@ -227,6 +239,7 @@ export interface AiAnalysisQuestion {
   domain: string;
   selectedOptionId: string | null;
   answerValue: string | null;
+  options: AiAnalysisQuestionOption[];
   riskBand: RiskLevel | null;
   questionWeight: number | null;
   optionWeight: number | null;

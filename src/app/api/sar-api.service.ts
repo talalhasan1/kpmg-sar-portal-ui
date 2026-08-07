@@ -4,6 +4,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
   ActiveIntakeQuestionnaire,
+  AiAnalysisResponsesUpdateRequest,
+  AiAnalysisResponsesUpdateResponse,
   AssessmentCreateRequest,
   AssessmentCreateResponse,
   AssessmentDetails,
@@ -55,6 +57,10 @@ export class SarApiService {
 
   getAiAnalysis(assessmentId: string): Observable<AiAnalysisResponse> {
     return this.http.get<AiAnalysisResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/ai-analysis`);
+  }
+
+  updateAiAnalysisResponses(assessmentId: string, payload: AiAnalysisResponsesUpdateRequest): Observable<AiAnalysisResponsesUpdateResponse> {
+    return this.http.patch<AiAnalysisResponsesUpdateResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/ai-analysis/responses`, payload);
   }
 
   getInherentRisk(assessmentId: string): Observable<InherentRiskResponse> {
