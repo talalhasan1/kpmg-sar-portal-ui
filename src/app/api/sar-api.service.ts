@@ -22,6 +22,7 @@ import {
   DocumentChecklistReviewSubmissionRequest,
   DocumentChecklistReviewSubmissionResponse,
   IntakeOverview,
+  InherentRiskCalculationAcceptedResponse,
   InherentRiskResponse,
   IntakeQuestionUpdateRequest,
   IntakeQuestionUpdateResponse,
@@ -72,8 +73,8 @@ export class SarApiService {
     return this.http.get<InherentRiskResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/inherent-risk`);
   }
 
-  calculateInherentRisk(assessmentId: string, idempotencyKey = crypto.randomUUID()): Observable<unknown> {
-    return this.http.post(
+  calculateInherentRisk(assessmentId: string, idempotencyKey = crypto.randomUUID()): Observable<InherentRiskCalculationAcceptedResponse> {
+    return this.http.post<InherentRiskCalculationAcceptedResponse>(
       `${this.baseUrl}/api/v1/assessments/${assessmentId}/inherent-risk/calculate`,
       {},
       { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) }

@@ -288,6 +288,13 @@ export interface TopRiskDriver {
   level: RiskLevel;
 }
 
+export interface InherentRiskCalculationAcceptedResponse {
+  assessmentId: string;
+  workflowId: string;
+  requestId: string;
+  status: 'accepted';
+}
+
 export interface InherentRiskResponse {
   assessmentId: string;
   analysisRunId: string | null;

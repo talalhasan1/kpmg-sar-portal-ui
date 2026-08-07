@@ -17,6 +17,8 @@ interface ChecklistItemDraft {
   reason: string;
 }
 
+type InherentRiskPollingResult = AssessmentDetails | null;
+
 @Component({
   selector: 'sar-detail',
   standalone: true,
@@ -100,7 +102,7 @@ interface ChecklistItemDraft {
                 </div>
                 <div class="intake-mode-actions">
                   <span class="read-only-chip"><span></span>Read-only responses</span>
-                  <button type="button" class="calculate-risk-button" (click)="calculateInherentRisk()" [disabled]="calculatingRisk()"><span aria-hidden="true">✦</span>{{ calculatingRisk() ? 'Calculating…' : 'Calculate inherent risk' }}</button>
+                  <button type="button" class="calculate-risk-button" (click)="calculateInherentRisk()" [disabled]="!canCalculateInherentRisk()"><span aria-hidden="true">✦</span>{{ calculatingRisk() ? 'Calculating…' : 'Calculate inherent risk' }}</button>
                 </div>
               </div>
 
@@ -185,7 +187,7 @@ interface ChecklistItemDraft {
 
           @if (activeTab() === 'Inherent Risk') {
             <div class="tab-content inherent-risk-content">
-              @if (loadingInherentRisk()) {
+              @if (loadingInherentRisk() || (calculatingRisk() && !inherentRisk())) {
                 <div class="detail-inline-loading">
                   <span class="detail-loader"></span>
                   Calculating the inherent risk view…
@@ -384,6 +386,7 @@ export class SarDetailComponent implements OnInit {
   readonly checklistSuccess = signal('');
   readonly missingChecklistItems = computed(() => (this.checklist()?.items || []).filter(item => this.isChecklistItemMissing(item)));
   readonly hasUnsavedChecklistChanges = computed(() => (this.checklist()?.items || []).some(item => this.isChecklistItemDirty(item)));
+  readonly canCalculateInherentRisk = computed(() => !this.calculatingRisk() && this.currentWorkflowState() === 'INTAKE_SAVED');
   readonly canEditChecklist = computed(() => this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
   readonly isChecklistValidationQueued = computed(() => this.currentWorkflowState() === 'CHECKLIST_VALIDATION_QUEUED');
   readonly isReportGenerationInProgress = computed(() => this.currentWorkflowState() === 'REPORT_GENERATION_IN_PROGRESS');
@@ -501,15 +504,16 @@ export class SarDetailComponent implements OnInit {
   }
   calculateInherentRisk(): void {
     const assessmentId = this.assessmentId();
-    if (!assessmentId) return;
+    if (!assessmentId || !this.canCalculateInherentRisk()) return;
+    const previousRiskRunId = this.details()?.risk?.latestRunId ?? null;
+    this.activeTab.set('Inherent Risk');
     this.calculatingRisk.set(true);
-    this.api.calculateInherentRisk(assessmentId).pipe(finalize(() => this.calculatingRisk.set(false))).subscribe({
-      next: () => {
-        this.activeTab.set('Inherent Risk');
-        this.loadInherentRisk();
-        this.loadDetails();
-      },
-      error: () => this.inherentRiskError.set('Inherent risk calculation could not be requested. Please try again.')
+    this.inherentRiskError.set('');
+    this.api.calculateInherentRisk(assessmentId).pipe(
+      switchMap(() => this.pollForInherentRiskCompletion(assessmentId, previousRiskRunId))
+    ).subscribe({
+      next: result => this.handleInherentRiskPollingResult(assessmentId, previousRiskRunId, result),
+      error: () => { this.calculatingRisk.set(false); this.inherentRiskError.set('Inherent risk calculation could not be requested. Please try again.'); }
     });
   }
   checklistDraftFor(item: DocumentChecklistItem): ChecklistItemDraft {
@@ -634,6 +638,55 @@ export class SarDetailComponent implements OnInit {
   private currentWorkflowState(): string | null {
     return this.details()?.workflow?.currentState || this.checklist()?.workflowState || null;
   }
+  private pollForInherentRiskCompletion(assessmentId: string, previousRiskRunId: string | null) {
+    return timer(2000, 2000).pipe(
+      switchMap(() => this.api.getAssessmentDetails(assessmentId)),
+      filter(details => this.isCompletedInherentRiskRun(details, previousRiskRunId)
+        || details.risk?.latestRunStatus === 'failed'
+        || details.workflow?.currentState === 'FAILED'),
+      take(1),
+      takeUntil(timer(60000)),
+      defaultIfEmpty(null as InherentRiskPollingResult)
+    );
+  }
+  private isCompletedInherentRiskRun(details: AssessmentDetails, previousRiskRunId: string | null): boolean {
+    const latestRunId = details.risk?.latestRunId;
+    const latestRunStatus = details.risk?.latestRunStatus;
+    return !!latestRunId
+      && latestRunId !== previousRiskRunId
+      && (latestRunStatus === 'completed' || latestRunStatus === 'completed_with_limitations');
+  }
+  private handleInherentRiskPollingResult(assessmentId: string, previousRiskRunId: string | null, result: InherentRiskPollingResult): void {
+    if (!result) {
+      this.calculatingRisk.set(false);
+      this.api.getAssessmentDetails(assessmentId).subscribe({ next: details => this.details.set(details) });
+      this.inherentRiskError.set('Inherent risk calculation was accepted and is still processing.');
+      return;
+    }
+
+    this.details.set(result);
+
+    if (result.workflow?.currentState === 'FAILED') {
+      this.calculatingRisk.set(false);
+      this.inherentRiskError.set(result.workflow.errorSummary || 'The assessment workflow failed while calculating inherent risk.');
+      return;
+    }
+
+    if (result.risk?.latestRunStatus === 'failed') {
+      this.calculatingRisk.set(false);
+      this.inherentRiskError.set('Inherent risk calculation failed.');
+      return;
+    }
+
+    if (this.isCompletedInherentRiskRun(result, previousRiskRunId)) {
+      this.loadInherentRisk();
+      this.calculatingRisk.set(false);
+      return;
+    }
+
+    this.calculatingRisk.set(false);
+    this.inherentRiskError.set('Inherent risk calculation was accepted and is still processing.');
+  }
   private pollChecklistSubmission(submittedWorkflowVersion: number) {
     const assessmentId = this.assessmentId();
     return timer(0, 2000).pipe(
@@ -693,3 +746,5 @@ export class SarDetailComponent implements OnInit {
   vendorRiskLabel(status: string | null | undefined): string { return status === 'completed' ? 'Medium Risk Vendor' : status === 'completed_with_limitations' ? 'Vendor Review Required' : 'Vendor Analysis Pending'; }
   vendorReputationText(status: string | null | undefined): string { return status === 'completed' ? 'Aggregated across live web search signals.' : status === 'completed_with_limitations' ? 'Analysis completed with limitations that require review.' : 'Vendor reputation analysis is not yet available.'; }
 }
+
+
