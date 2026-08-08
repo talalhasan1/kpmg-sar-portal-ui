@@ -11,7 +11,6 @@ interface IntakeQuestionDraft {
   selectedOptionId: string | null;
   answerValue: string;
 }
-
 interface ChecklistItemDraft {
   selectedVerdict: ChecklistVerdict;
   reason: string;
