@@ -1,8 +1,8 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { Router } from '@angular/router';
+import { finalize, switchMap } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
 import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, BlankQuestionSection } from '../api/api.models';
@@ -10,7 +10,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
 @Component({
   selector: 'sar-assessment',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink],
+  imports: [CommonModule, ReactiveFormsModule],
   template: `
     <main class="assessment-page">
     <section class="overview-heading">
@@ -19,7 +19,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
         <p class="overview-subtitle">Complete the intake assessment and SAR triage questions below.</p>
       </div>
       <div class="overview-actions">
-        <button type="button" class="button calculate" (click)="scrollToTriage()">Calculate<br>Inherent Risk <span>→</span></button>
+        <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire">{{ loading ? 'Saving & starting risk analysis…' : 'Save & calculate inherent risk' }}</button>
       </div>
     </section>
 
@@ -31,7 +31,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
     }
 
     @if (questionnaire) {
-      <form [formGroup]="questionnaireForm" (ngSubmit)="submitAssessment()">
+      <form id="assessment-form" [formGroup]="questionnaireForm" (ngSubmit)="submitAssessment()">
         <section class="screenshot-section assessment-identifiers">
           <header class="section-bar">
             <div class="section-bar-title">
@@ -45,13 +45,15 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
               <input id="technologyName" type="text" formControlName="technologyName" autocomplete="organization" placeholder="Enter the technology name" />
               @if (technologyNameControl.touched && technologyNameControl.hasError('required')) { <small class="field-error">Technology name is required</small> }
             </div>
-            <div class="screenshot-question">
-              <div class="question-meta"><label for="vendorName">Vendor name</label></div>
+            <div class="screenshot-question" [class.invalid-question]="vendorNameControl.touched && vendorNameControl.invalid">
+              <div class="question-meta"><label for="vendorName">Vendor name <em>*</em></label></div>
               <input id="vendorName" type="text" formControlName="vendorName" autocomplete="organization" placeholder="Enter the vendor name" />
+              @if (vendorNameControl.touched && vendorNameControl.hasError('required')) { <small class="field-error">Vendor name is required</small> }
             </div>
-            <div class="screenshot-question">
-              <div class="question-meta"><label for="productName">Product name</label></div>
+            <div class="screenshot-question" [class.invalid-question]="productNameControl.touched && productNameControl.invalid">
+              <div class="question-meta"><label for="productName">Product name <em>*</em></label></div>
               <input id="productName" type="text" formControlName="productName" placeholder="Enter the product name" />
+              @if (productNameControl.touched && productNameControl.hasError('required')) { <small class="field-error">Product name is required</small> }
             </div>
           </div>
         </section>
@@ -78,10 +80,6 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
             </div>
           </section>
         }
-        <div class="assessment-final-actions">
-          <span>Complete all required responses, then save the assessment.</span>
-          <button type="submit" class="button primary" [disabled]="loading">{{ loading ? 'Saving…' : 'Save form' }}</button>
-        </div>
       </form>
     }
     </main>
@@ -89,6 +87,7 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
 })
 export class AssessmentComponent implements OnInit {
   private readonly api = inject(SarApiService);
+  private readonly router = inject(Router);
   questionnaire: ActiveIntakeQuestionnaire | null = null;
   questionnaireForm = new FormGroup<Record<string, FormControl<string>>>({});
   loading = false; error = ''; success = '';
@@ -100,8 +99,8 @@ export class AssessmentComponent implements OnInit {
         this.questionnaire = q;
         const controls: Record<string, FormControl<string>> = {
           technologyName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-          vendorName: new FormControl('', { nonNullable: true }),
-          productName: new FormControl('', { nonNullable: true })
+          vendorName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+          productName: new FormControl('', { nonNullable: true, validators: [Validators.required] })
         };
         for (const question of this.allQuestions) {
           controls[question.questionId] = new FormControl('', { nonNullable: true, validators: question.required ? Validators.required : [] });
@@ -123,23 +122,44 @@ export class AssessmentComponent implements OnInit {
   }
   get allQuestions(): BlankQuestion[] { return this.displaySections.flatMap(s => s.questions); }
   get technologyNameControl(): FormControl<string> { return this.questionnaireForm.controls['technologyName']; }
+  get vendorNameControl(): FormControl<string> { return this.questionnaireForm.controls['vendorName']; }
+  get productNameControl(): FormControl<string> { return this.questionnaireForm.controls['productName']; }
   controlFor(q: BlankQuestion): FormControl<string> { return this.questionnaireForm.controls[q.questionId]; }
   sectionTitle(code: string | null): string { return code === 'hosting_data' ? 'Hosting & Data' : code === 'triage' ? 'SAR Triage' : this.formatName(code); }
   formatName(value: string | null): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Assessment'; }
-  scrollToTriage(): void { document.getElementById('triage')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   saveForm(): void { this.submitAssessment(); }
   submitAssessment(): void {
     if (!this.questionnaire) return;
     if (this.questionnaireForm.invalid) { this.questionnaireForm.markAllAsTouched(); this.error = 'Please complete all required questions before saving.'; return; }
     this.loading = true; this.error = ''; this.success = '';
-    const responses: AssessmentResponseInput[] = this.allQuestions.map(q => { const value = this.controlFor(q).value; return { questionId: q.questionId, selectedOptionId: q.responseType === 'single_select' ? value || null : null, answerValue: q.responseType === 'single_select' ? null : value || null }; });
+    const responses: AssessmentResponseInput[] = this.allQuestions.reduce<AssessmentResponseInput[]>((items, question) => {
+      const rawValue = this.controlFor(question).value;
+      const value = question.responseType === 'single_select' ? rawValue : rawValue.trim();
+      if (!value) return items;
+      items.push(question.responseType === 'single_select'
+        ? { questionId: question.questionId, selectedOptionId: value }
+        : { questionId: question.questionId, answerValue: value });
+      return items;
+    }, []);
+    let createdAssessmentId: string | null = null;
     this.api.createAssessment({
       intakeQuestionnaireVersionId: this.questionnaire.intakeQuestionnaireVersionId,
       triageQuestionnaireVersionId: this.questionnaire.triageQuestionnaireVersionId,
       technologyName: this.technologyNameControl.value.trim(),
-      vendorName: this.questionnaireForm.controls['vendorName'].value.trim() || null,
-      productName: this.questionnaireForm.controls['productName'].value.trim() || null,
+      vendorName: this.vendorNameControl.value.trim(),
+      productName: this.productNameControl.value.trim(),
       responses
-    }).pipe(finalize(() => this.loading = false)).subscribe({ next: result => this.success = `Assessment ${result.assessmentId} was created successfully.`, error: () => this.error = 'Assessment submission failed. Please review the API response and try again.' });
+    }).pipe(
+      switchMap(result => {
+        createdAssessmentId = result.assessmentId;
+        return this.api.calculateInherentRisk(result.assessmentId);
+      }),
+      finalize(() => this.loading = false)
+    ).subscribe({
+      next: () => this.router.navigate(['/sar', createdAssessmentId]),
+      error: () => this.error = createdAssessmentId
+        ? 'The assessment was saved, but inherent risk analysis could not be started. Open the assessment from the workspace and try again.'
+        : 'Assessment submission failed. Please review the API response and try again.'
+    });
   }
 }

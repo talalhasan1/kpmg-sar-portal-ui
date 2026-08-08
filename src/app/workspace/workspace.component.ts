@@ -58,28 +58,28 @@ type SortKey =
     </section>
 
     <section class="dashboard-stats" aria-label="Assessment summary">
-      <article>
+      <button type="button" class="dashboard-stat" (click)="showAllRequests()" aria-label="Show all requests">
         <span>Total requests</span
         ><strong>{{ summary().sarRequestsReceived }}</strong
         ><small>{{ summary().receivedToday }} received today</small>
-      </article>
-      <article>
+      </button>
+      <button type="button" class="dashboard-stat" (click)="applyPendingFilter()" aria-label="Show pending requests">
         <span>Pending</span><strong>{{ summary().pending }}</strong
         ><small class="amber-text">Awaiting progress or review</small>
-      </article>
-      <article>
+      </button>
+      <button type="button" class="dashboard-stat" (click)="applyAssignedToMeFilter()" aria-label="Show requests awaiting review">
         <span>Assigned to me</span><strong>{{ summary().assignedToMe }}</strong
         ><small>My current work queue</small>
-      </article>
-      <article>
+      </button>
+      <button type="button" class="dashboard-stat" (click)="applyHighRiskFilter()" aria-label="Show high-risk requests">
         <span>High risk</span><strong>{{ summary().highRisk }}</strong
         ><small class="risk-high-text">Requires focused attention</small>
-      </article>
-      <article>
+      </button>
+      <button type="button" class="dashboard-stat" (click)="applyCompletedThisMonthFilter()" aria-label="Show requests completed this month">
         <span>Completed this month</span
         ><strong>{{ summary().completedThisMonth }}</strong
         ><small class="green-text">Closed assessments</small>
-      </article>
+      </button>
     </section>
 
     <section class="card request-list-card">
@@ -281,7 +281,7 @@ type SortKey =
                 <tr class="request-row" tabindex="0" (click)="openRequest(row.sarId)" (keydown.enter)="openRequest(row.sarId)" (keydown.space)="openRequest(row.sarId); $event.preventDefault()">
                   <td>
                     <a [routerLink]="['/sar', row.sarId]" class="id">{{
-                      shortId(row.sarId)
+                      displaySarReference(row)
                     }}</a
                     ><small>{{ row.assessment }}</small>
                   </td>
@@ -459,6 +459,27 @@ export class WorkspaceComponent implements OnInit {
     this.filtersOpen.set(true);
     this.updateFilters({ status, page: 1 });
   }
+  showAllRequests(): void { this.clearFilters(); }
+  applyPendingFilter(): void {
+    this.filtersOpen.set(true);
+    this.updateFilters({ status: 'processing', risk: undefined, fromDate: undefined, toDate: undefined, page: 1 });
+  }
+  applyHighRiskFilter(): void {
+    this.filtersOpen.set(true);
+    this.updateFilters({ status: undefined, risk: 'high', fromDate: undefined, toDate: undefined, page: 1 });
+  }
+
+  applyAssignedToMeFilter(): void {
+    this.filtersOpen.set(true);
+    this.updateFilters({ status: 'awaiting_review', risk: undefined, fromDate: undefined, toDate: undefined, page: 1 });
+  }
+  applyCompletedThisMonthFilter(): void {
+    const now = new Date();
+    const fromDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const toDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+    this.filtersOpen.set(true);
+    this.updateFilters({ status: 'completed', risk: undefined, fromDate, toDate, page: 1 });
+  }
   clearFilters(): void {
     window.clearTimeout(this.searchTimer);
     this.filters.set({ search: "", page: 1, pageSize: this.filters().pageSize });
@@ -489,6 +510,9 @@ export class WorkspaceComponent implements OnInit {
 
   shortId(id: string): string {
     return id.startsWith("SAR-") ? id : `SAR-${id.slice(0, 8).toUpperCase()}`;
+  }
+  displaySarReference(row: DashboardSarRequest): string {
+    return row.sarReference || this.shortId(row.sarId);
   }
   formatDate(value: string | null): string {
     return value

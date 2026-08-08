@@ -4,6 +4,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
   ActiveIntakeQuestionnaire,
+  AiAnalysisResponsesUpdateRequest,
+  AiAnalysisResponsesUpdateResponse,
   AssessmentCreateRequest,
   AssessmentCreateResponse,
   AssessmentDetails,
@@ -15,10 +17,16 @@ import {
   AssessmentDocument,
   AssessmentDocumentList,
   DocumentChecklist,
+  DocumentChecklistItem,
+  DocumentChecklistItemReviewRequest,
+  DocumentChecklistReviewSubmissionRequest,
+  DocumentChecklistReviewSubmissionResponse,
   IntakeOverview,
+  InherentRiskCalculationAcceptedResponse,
   InherentRiskResponse,
   IntakeQuestionUpdateRequest,
   IntakeQuestionUpdateResponse,
+  ReportMetadata,
   ReportPreview,
   VendorReputationCurrentStatus,
   VendorReputationLiveEvidence,
@@ -57,12 +65,16 @@ export class SarApiService {
     return this.http.get<AiAnalysisResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/ai-analysis`);
   }
 
+  updateAiAnalysisResponses(assessmentId: string, payload: AiAnalysisResponsesUpdateRequest): Observable<AiAnalysisResponsesUpdateResponse> {
+    return this.http.patch<AiAnalysisResponsesUpdateResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/ai-analysis/responses`, payload);
+  }
+
   getInherentRisk(assessmentId: string): Observable<InherentRiskResponse> {
     return this.http.get<InherentRiskResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/inherent-risk`);
   }
 
-  calculateInherentRisk(assessmentId: string, idempotencyKey = crypto.randomUUID()): Observable<unknown> {
-    return this.http.post(
+  calculateInherentRisk(assessmentId: string, idempotencyKey = crypto.randomUUID()): Observable<InherentRiskCalculationAcceptedResponse> {
+    return this.http.post<InherentRiskCalculationAcceptedResponse>(
       `${this.baseUrl}/api/v1/assessments/${assessmentId}/inherent-risk/calculate`,
       {},
       { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) }
@@ -83,6 +95,14 @@ export class SarApiService {
     return this.http.get<DocumentChecklist>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist`);
   }
 
+  createDocumentChecklistItemReview(assessmentId: string, itemId: string, payload: DocumentChecklistItemReviewRequest): Observable<DocumentChecklistItem> {
+    return this.http.post<DocumentChecklistItem>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist/items/${itemId}/reviews`, payload);
+  }
+
+  submitDocumentChecklistReview(assessmentId: string, payload: DocumentChecklistReviewSubmissionRequest): Observable<DocumentChecklistReviewSubmissionResponse> {
+    return this.http.post<DocumentChecklistReviewSubmissionResponse>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/document-checklist/review-submissions`, payload);
+  }
+
   getAssessmentDocuments(assessmentId: string): Observable<AssessmentDocumentList> {
     return this.http.get<AssessmentDocumentList>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents`);
   }
@@ -93,16 +113,16 @@ export class SarApiService {
     return this.http.post<AssessmentDocument>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents`, body, { params: new HttpParams().set('system_document_type', documentType) });
   }
 
-  getReportMetadata(reportId: string): Observable<{ originalFilename?: string; contentType?: string }> {
-    return this.http.get<{ originalFilename?: string; contentType?: string }>(`${this.baseUrl}/api/v1/reports/${reportId}`);
+  deleteAssessmentDocument(assessmentId: string, documentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/api/v1/assessments/${assessmentId}/documents/${documentId}`);
   }
 
-  downloadPdfReport(reportId: string): Observable<Blob> {
+  getReportMetadata(reportId: string): Observable<ReportMetadata> {
+    return this.http.get<ReportMetadata>(`${this.baseUrl}/api/v1/reports/${reportId}`);
+  }
+
+  downloadReport(reportId: string): Observable<Blob> {
     return this.http.get(`${this.baseUrl}/api/v1/reports/${reportId}/download`, { responseType: 'blob' });
-  }
-
-  downloadDocxReport(reportId: string): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/api/v1/reports/${reportId}`, { responseType: 'blob' });
   }
 
   getVendorReputationView(jobId: string): Observable<VendorReputationView> {

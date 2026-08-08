@@ -1,4 +1,4 @@
-import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Component, HostListener, OnDestroy, inject, signal } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { EntraAuthService } from './auth/entra-auth.service';
 import { Router } from '@angular/router';
@@ -51,6 +51,10 @@ import { ThemeService } from './theme.service';
     <main>
       <router-outlet />
     </main>
+
+    @if (showScrollTop()) {
+      <button type="button" class="scroll-top-button" aria-label="Scroll to top" title="Scroll to top" (click)="scrollToTop()"><span aria-hidden="true">↑</span><b>Top</b></button>
+    }
   `
 })
 export class AppComponent implements OnDestroy {
@@ -65,6 +69,7 @@ export class AppComponent implements OnDestroy {
   readonly globalSearchLoading = signal(false);
   readonly globalSearchError = signal('');
   readonly globalSearchQuery = signal('');
+  readonly showScrollTop = signal(false);
   constructor() {
     this.searchTerms.pipe(
       debounceTime(260), distinctUntilChanged(),
@@ -78,5 +83,8 @@ export class AppComponent implements OnDestroy {
   openSearchResult(result: DashboardSarRequest): void { this.clearSearch(); this.router.navigate(['/sar', result.sarId]); }
   createNewSar(): void { this.clearSearch(); this.router.navigate(['/assessment/new']); }
   signOut(): void { if (this.auth.isAuthenticated()) this.auth.signOut(); }
+  @HostListener('window:scroll')
+  onWindowScroll(): void { this.showScrollTop.set(window.scrollY > 480); }
+  scrollToTop(): void { window.scrollTo({ top: 0, behavior: 'smooth' }); }
   ngOnDestroy(): void { this.destroyed.next(); this.destroyed.complete(); }
 }
