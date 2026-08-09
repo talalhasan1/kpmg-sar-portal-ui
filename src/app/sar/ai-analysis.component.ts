@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, defaultIfEmpty, filter, finalize, of, switchMap, take, takeUntil, tap, timer } from 'rxjs';
@@ -68,7 +69,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
           </div>
         </section>
 
-        @if (!canEdit()) { <p class="ai-options-note">Only the SAR creator can update the AI review.</p> }
+        @if (!canEdit()) { <p class="ai-options-note">AI review editing is available only to the assessment owner during an editable workflow state.</p> }
         @if (actionError()) { <p class="ai-options-note is-error">{{ actionError() }}</p> }
         @if (actionSuccess()) { <p class="ai-options-note is-success">{{ actionSuccess() }}</p> }
 
@@ -138,7 +139,18 @@ export class AiAnalysisComponent implements OnInit {
   readonly saving = signal(false);
   readonly actionError = signal('');
   readonly actionSuccess = signal('');
-  readonly canEdit = computed(() => { if (!this.auth.isEnabled()) return true; const user = this.auth.account()?.username?.toLowerCase(); return !!user && this.assessmentDetails()?.requestedBy?.toLowerCase() === user; });
+  readonly canEdit = computed(() => {
+    if (!this.auth.isEnabled()) return true;
+    const details = this.assessmentDetails();
+    const state = details?.workflow?.currentState;
+    const editableState = state === 'AWAITING_CHECKLIST_REVIEW'
+      || state === 'COMPLETED'
+      || state === 'COMPLETED_WITH_LIMITATIONS';
+    return !this.auth.isAdmin()
+      && !!this.auth.userId()
+      && this.auth.userId() === details?.owner?.userId
+      && editableState;
+  });
   readonly sortedQuestions = computed(() => this.questions().slice().sort((a, b) => this.riskOrder(a.localRiskBand) - this.riskOrder(b.localRiskBand) || a.questionText.localeCompare(b.questionText)));
 
   ngOnInit(): void {
@@ -186,6 +198,10 @@ export class AiAnalysisComponent implements OnInit {
   changeRemarks(questionId: string, localRemarks: string): void { this.replaceQuestion(questionId, { localRemarks }); }
 
   saveReview(): void {
+    if (!this.canEdit()) {
+      this.actionError.set('AI review editing is unavailable for your account or the assessment workflow state.');
+      return;
+    }
     const changed = this.questions().filter(question => this.changedQuestionIds().has(question.questionId));
     if (!changed.length) {
       this.changedQuestionIds.set(new Set());
@@ -227,7 +243,16 @@ export class AiAnalysisComponent implements OnInit {
         }
         this.actionSuccess.set('AI review responses were saved. Recalculation was accepted but is still processing.');
       },
-      error: () => this.actionError.set('AI review changes could not be saved. Refresh the assessment and try again.')
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 409) {
+          this.changedQuestionIds.set(new Set());
+          this.loadDetails();
+          this.loadAnalysis();
+          this.actionError.set('This assessment changed while you were reviewing it. The latest analysis has been reloaded. Review your changes and try again.');
+          return;
+        }
+        this.actionError.set('AI review changes could not be saved. Refresh the assessment and try again.');
+      }
     });
   }
 

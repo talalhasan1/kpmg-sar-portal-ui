@@ -20,6 +20,8 @@ export class EntraAuthService {
   readonly ready = signal(false);
   readonly account = signal<AccountInfo | null>(null);
   readonly roles = computed(() => this.claimRoles(this.account()));
+  readonly userId = computed(() => this.claimUserId(this.account()));
+  readonly isAdmin = computed(() => this.roles().includes('sar.admin'));
   readonly isAuthenticated = computed(() => !!this.account());
   readonly isEnabled = () => this.enabled;
   readonly isConfigured = () => this.configured;
@@ -65,5 +67,10 @@ export class EntraAuthService {
   private claimRoles(account: AccountInfo | null): string[] {
     const roles = (account?.idTokenClaims as Claims | undefined)?.['roles'];
     return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string') : [];
+  }
+
+  private claimUserId(account: AccountInfo | null): string | null {
+    const userId = (account?.idTokenClaims as Claims | undefined)?.['oid'];
+    return typeof userId === 'string' && userId.trim() ? userId : null;
   }
 }
