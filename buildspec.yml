@@ -1,0 +1,32 @@
+version: 0.2
+
+# sar-portal-ui — build Angular (multi-stage → nginx image) → push to ACR via SSM token.
+
+env:
+  variables:
+    ACR_LOGIN_SERVER: sartestacr.azurecr.io
+    IMAGE_NAME: sar-portal-ui
+  parameter-store:
+    ACR_USERNAME: /sar/acr/push-username
+    ACR_PASSWORD: /sar/acr/push-password
+
+phases:
+  pre_build:
+    commands:
+      - RESOLVED="${CODEBUILD_RESOLVED_SOURCE_VERSION:-manual}"
+      - export SHORT_SHA=$(echo "$RESOLVED" | cut -c1-12)
+      - echo "Building tag $SHORT_SHA"
+      - echo "$ACR_PASSWORD" | docker login "$ACR_LOGIN_SERVER" -u "$ACR_USERNAME" --password-stdin
+  build:
+    commands:
+      - |
+        docker build --platform linux/amd64 \
+          -t "$ACR_LOGIN_SERVER/$IMAGE_NAME:$SHORT_SHA" \
+          -t "$ACR_LOGIN_SERVER/$IMAGE_NAME:latest" \
+          --label build-sha="$CODEBUILD_RESOLVED_SOURCE_VERSION" \
+          -f Dockerfile .
+  post_build:
+    commands:
+      - docker push "$ACR_LOGIN_SERVER/$IMAGE_NAME:$SHORT_SHA"
+      - docker push "$ACR_LOGIN_SERVER/$IMAGE_NAME:latest"
+      - echo "Pushed $IMAGE_NAME:$SHORT_SHA and :latest"
