@@ -1,4 +1,4 @@
-import { CommonModule, DatePipe, DecimalPipe, TitleCasePipe } from '@angular/common';
+import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -22,7 +22,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
 @Component({
   selector: 'sar-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, DatePipe, DecimalPipe, TitleCasePipe],
+  imports: [CommonModule, RouterLink, DatePipe, DecimalPipe],
   template: `
     <main class="sar-detail-page">
       @if (loadingDetails()) {
@@ -58,7 +58,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
             [class]="'sar-overview-risk risk-' + (assessment.risk?.level || 'unknown')"
           >
             <span>INHERENT RISK</span>
-            <strong>{{ assessment.risk?.level ? (assessment.risk!.level | titlecase) : 'Pending' }}</strong>
+            <strong>{{ displayInherentRiskLevel(assessment.risk?.level) }}</strong>
           </div>
           </section>
         </section>
@@ -202,9 +202,9 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                     </div>
                     <div class="inherent-risk-result">
                       <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(riskAnalysis.inherentRisk.level)">
-                        {{ readableStatus(riskAnalysis.inherentRisk.level) }}
+                        {{ displayInherentRiskLevel(riskAnalysis.inherentRisk.level) }}
                       </span>
-                      <strong>{{ riskAnalysis.inherentRisk.label || readableStatus(riskAnalysis.inherentRisk.level) }}</strong>
+                      <strong>{{ riskAnalysis.inherentRisk.level === 'not_assessed' ? 'N/A' : (riskAnalysis.inherentRisk.label || displayInherentRiskLevel(riskAnalysis.inherentRisk.level)) }}</strong>
                       @if (riskAnalysis.inherentRisk.highRiskQuestionCount > 0) {
                         <span class="risk-alert-pill">◉ {{ riskAnalysis.inherentRisk.highRiskQuestionCount }} questions carry a high risk rating</span>
                       }
@@ -950,6 +950,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     this.checklistSuccess.set('Checklist review was accepted and is still processing.');
   }
   readableStatus(value: string | null | undefined): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, item => item.toUpperCase()) : 'Pending'; }
+  displayInherentRiskLevel(value: string | null | undefined): string { return value === 'not_assessed' ? 'N/A' : this.readableStatus(value); }
   statusClass(value: string | null | undefined): string { return (value || 'pending').toLowerCase().replaceAll('_', '-'); }
   riskClass(value: string | null | undefined): string { return 'risk-' + (value || 'unknown').toLowerCase().replaceAll('_', '-'); }
 }

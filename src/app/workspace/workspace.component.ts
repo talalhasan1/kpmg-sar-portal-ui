@@ -17,7 +17,6 @@ type SortKey =
   | "vendor"
   | "product"
   | "assignedTo"
-  | "dueAt"
   | "createdAt"
   | "status"
   | "risk"
@@ -237,11 +236,6 @@ type SortKey =
                 </button>
               </th>
               <th>
-                <button type="button" (click)="sortBy('dueAt')">
-                  Due date <span [class]="sortClass('dueAt')"></span>
-                </button>
-              </th>
-              <th>
                 <button type="button" (click)="sortBy('createdAt')">
                   Created <span [class]="sortClass('createdAt')"></span>
                 </button>
@@ -266,13 +260,13 @@ type SortKey =
           <tbody>
             @if (loading() && !rows().length) {
               <tr>
-                <td colspan="8" class="table-state">
+                <td colspan="7" class="table-state">
                   <span class="small-loader"></span> Loading requests…
                 </td>
               </tr>
             } @else if (!rows().length) {
               <tr>
-                <td colspan="8" class="table-state">
+                <td colspan="7" class="table-state">
                   No security assessment requests match these filters.
                 </td>
               </tr>
@@ -293,9 +287,6 @@ type SortKey =
                     {{ row.assignedTo || "Unassigned"
                     }}<small>{{ row.category || row.access || "—" }}</small>
                   </td>
-                  <td>
-                    <strong>{{ formatDate(row.dueAt) }}</strong>
-                  </td>
                   <td>{{ formatDate(row.createdAt) }}</td>
                   <td>
                     <span class="badge" [class]="'status-' + row.status">{{
@@ -306,7 +297,7 @@ type SortKey =
                     <span class="risk" [class]="row.risk"
                       >{{ formatRisk(row.risk) }}
                       @if (row.riskScore !== null) {
-                        <small>{{ displayRiskScore(row.riskScore) }}</small>
+                        <small>{{ displayRiskScore(row.riskScore) }}%</small>
                       }
                     </span>
                   </td>
@@ -524,6 +515,7 @@ export class WorkspaceComponent implements OnInit {
       : "Not set";
   }
   formatStatus(value: DashboardStatus): string {
+    if (value === "completed_with_limitations") return "Completed w/ limits";
     return value
       .replaceAll("_", " ")
       .replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -572,7 +564,7 @@ export class WorkspaceComponent implements OnInit {
   }
   private sortValue(row: DashboardSarRequest, key: SortKey): string | number {
     const value = row[key];
-    if (key === "createdAt" || key === "dueAt")
+    if (key === "createdAt")
       return value ? new Date(value as string).getTime() : 0;
     if (key === "progressPercent") return value ?? 0;
     return value ?? "";
