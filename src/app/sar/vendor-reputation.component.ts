@@ -31,7 +31,7 @@ interface DisplayEvidence {
     <main class="vendor-report-page">
       <header class="vendor-report-header">
         <div>
-          <a class="vendor-back" [routerLink]="['/sar', assessmentId()]">← Back to assessment</a>
+          <a class="back-button" [routerLink]="['/sar', assessmentId()]">← Back to assessment</a>
           <p class="vendor-kicker">VENDOR INTELLIGENCE</p>
           <h1>Vendor reputation</h1>
           <p>Reputation intelligence and evidence review for {{ report()?.vendor_name || 'this vendor' }}.</p>
@@ -311,6 +311,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   }
 
   readable(value: string | null | undefined): string {
+    if (value === 'completed_with_limitations') return 'Completed w/ limits';
     return value ? value.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()) : 'Not available';
   }
 

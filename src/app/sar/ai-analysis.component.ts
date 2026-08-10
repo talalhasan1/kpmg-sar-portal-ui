@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, defaultIfEmpty, filter, finalize, of, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
@@ -12,6 +12,7 @@ import {
   RiskLevel
 } from '../api/api.models';
 import { EntraAuthService } from '../auth/entra-auth.service';
+import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.component';
 
 interface AnalysisQuestion extends AiAnalysisQuestion {
   localRiskBand: RiskLevel | null;
@@ -23,15 +24,16 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
 @Component({
   selector: 'sar-ai-analysis',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, InherentRiskAnnexureComponent],
   template: `
     <main class="ai-analysis-page">
       <header class="ai-analysis-header">
         <div class="ai-title-block">
-          <a class="ai-back" [routerLink]="['/sar', assessmentId()]">&larr; Back to assessment</a>
+          <a class="back-button" [routerLink]="['/sar', assessmentId()]">&larr; Back to assessment</a>
           <p class="ai-kicker">AI-ASSISTED RISK REVIEW</p>
           <h1>AI Analysis</h1>
           <p>{{ sortedQuestions().length }} evaluated questions with live re-scoring · AI Explainability</p>
+          @if (analysis()) { <sar-inherent-risk-annexure triggerOnly /> }
         </div>
         <div class="ai-analysis-status">
           <span>Latest analysis run</span>
@@ -57,7 +59,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
           <div>
             <p class="ai-section-kicker">RESPONSE-LEVEL REVIEW</p>
             <h2>SAR Triage questions ({{ sortedQuestions().length }})</h2>
-            <p>Change a response from the dropdown - the risk band re-evaluates instantly and the list reorders High, Medium, then Low.</p>
+            <p>Change a response, add reviewer remarks, then save to recalculate the risk. Rows reorder only after remarks are supplied.</p>
           </div>
           <div class="ai-risk-counts" aria-label="Risk totals">
             <span class="high"><b>{{ riskCount('high') }}</b> High</span>
@@ -65,7 +67,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
             <span class="low"><b>{{ riskCount('low') }}</b> Low</span>
           </div>
           <div class="ai-analysis-actions">
-            <button type="button" class="ai-save-button" [disabled]="!canEdit() || saving() || !changedQuestionIds().size" (click)="saveReview()">{{ saving() ? 'Saving & Recalculating...' : 'Save & Recalculate' }}</button>
+            <button type="button" class="ai-save-button" [disabled]="!canEdit() || saving() || !changedQuestionIds().size || hasChangedResponsesWithoutRemarks()" (click)="saveReview()">{{ saving() ? 'Saving & Recalculating...' : hasChangedResponsesWithoutRemarks() ? 'Add remarks to recalculate' : 'Save & Recalculate' }}</button>
           </div>
         </section>
 
@@ -86,12 +88,16 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
               </div>
               <div class="ai-response-cell">
                 @if (question.options.length) {
-                  <select [disabled]="!canEdit()" [value]="selectedOptionIdFor(question)" (change)="changeOption(question.questionId, $any($event.target).value || null)">
-                    <option value="">Select a response</option>
-                    @for (option of question.options; track option.optionId) {
-                      <option [value]="option.optionId">{{ option.optionLabel }}</option>
-                    }
-                  </select>
+                  @if (canEdit()) {
+                    <select [value]="selectedOptionIdFor(question)" (change)="changeOption(question.questionId, $any($event.target).value || null)">
+                      <option value="">Select a response</option>
+                      @for (option of question.options; track option.optionId) {
+                        <option [value]="option.optionId">{{ option.optionLabel }}</option>
+                      }
+                    </select>
+                  } @else {
+                    <span class="ai-response-readonly">{{ selectedOptionLabel(question) || 'No response supplied' }}</span>
+                  }
                 } @else {
                   <textarea rows="3" [disabled]="!canEdit()" [value]="question.answerValue || ''" placeholder="No response supplied" (input)="changeText(question.questionId, $any($event.target).value)"></textarea>
                 }
@@ -114,7 +120,14 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
                 @if (!question.whyItMatters && !question.riskSignal) { <p class="ai-muted">No explainability is available for this response.</p> }
               </div>
               <div class="ai-remarks-cell">
-                <textarea rows="3" [disabled]="!canEdit()" placeholder="Reviewer remarks / rationale..." [value]="question.localRemarks" (input)="changeRemarks(question.questionId, $any($event.target).value)"></textarea>
+                @if (canEdit()) {
+                  <textarea rows="3" [class.ai-remarks-required]="requiresRemarks(question)" [placeholder]="requiresRemarks(question) ? 'Reviewer remarks are required before recalculation...' : 'Reviewer remarks / rationale...'" [value]="question.localRemarks" (input)="changeRemarks(question.questionId, $any($event.target).value)"></textarea>
+                  @if (requiresRemarks(question)) { <small class="ai-remarks-required-note">Add reviewer remarks to recalculate this response.</small> }
+                } @else if (question.localRemarks) {
+                  <p class="ai-remarks-readonly">{{ question.localRemarks }}</p>
+                } @else {
+                  <span class="ai-remarks-empty">No reviewer remarks</span>
+                }
               </div>
             </article>
           } @empty {
@@ -122,6 +135,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
           }
         </section>
       }
+      <sar-inherent-risk-annexure overlayOnly />
     </main>
   `
 })
@@ -129,6 +143,7 @@ export class AiAnalysisComponent implements OnInit {
   private readonly api = inject(SarApiService);
   private readonly auth = inject(EntraAuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   readonly assessmentId = signal('');
   readonly analysis = signal<AiAnalysisResponse | null>(null);
   readonly questions = signal<AnalysisQuestion[]>([]);
@@ -152,6 +167,7 @@ export class AiAnalysisComponent implements OnInit {
       && editableState;
   });
   readonly sortedQuestions = computed(() => this.questions().slice().sort((a, b) => this.riskOrder(a.localRiskBand) - this.riskOrder(b.localRiskBand) || a.questionText.localeCompare(b.questionText)));
+  readonly hasChangedResponsesWithoutRemarks = computed(() => this.questions().some(question => this.changedQuestionIds().has(question.questionId) && !question.localRemarks.trim()));
 
   ngOnInit(): void {
     this.assessmentId.set(this.route.snapshot.paramMap.get('id') || '');
@@ -172,22 +188,12 @@ export class AiAnalysisComponent implements OnInit {
   private loadDetails(): void { const id = this.assessmentId(); if (!id) return; this.api.getAssessmentDetails(id).subscribe({ next: details => this.assessmentDetails.set(details) }); }
 
   changeOption(questionId: string, optionId: string | null): void {
-    const question = this.questions().find(item => item.questionId === questionId);
-    if (!question) return;
-    const option = question.options.find(item => item.optionId === optionId);
-    const optionWeight = option?.riskWeight ?? null;
-    const score = question.questionWeight !== null && question.questionWeight !== undefined && optionWeight !== null
-      ? question.questionWeight * optionWeight
-      : null;
     this.replaceQuestion(questionId, {
       selectedOptionId: optionId,
-      answerValue: null,
-      localOptionWeight: optionId ? optionWeight : null,
-      localRiskScore: optionId ? score : null,
-      localRiskBand: optionId ? (option?.riskBand ?? null) : null,
-      riskSignal: optionId ? (option?.riskSignal ?? null) : null
+      answerValue: null
     });
     this.updateChangedState(questionId);
+    this.updateDraftRisk(questionId);
   }
 
   changeText(questionId: string, answerValue: string): void {
@@ -195,7 +201,10 @@ export class AiAnalysisComponent implements OnInit {
     this.updateChangedState(questionId);
   }
 
-  changeRemarks(questionId: string, localRemarks: string): void { this.replaceQuestion(questionId, { localRemarks }); }
+  changeRemarks(questionId: string, localRemarks: string): void {
+    this.replaceQuestion(questionId, { localRemarks });
+    this.updateDraftRisk(questionId);
+  }
 
   saveReview(): void {
     if (!this.canEdit()) {
@@ -239,9 +248,11 @@ export class AiAnalysisComponent implements OnInit {
         if (result) {
           this.applyAnalysis(result);
           this.actionSuccess.set('AI review responses were saved and recalculation completed.');
+          this.openInherentRisk();
           return;
         }
         this.actionSuccess.set('AI review responses were saved. Recalculation was accepted but is still processing.');
+        this.openInherentRisk();
       },
       error: (error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 409) {
@@ -257,6 +268,7 @@ export class AiAnalysisComponent implements OnInit {
   }
 
   riskCount(band: string): number { return this.questions().filter(question => question.localRiskBand === band).length; }
+  requiresRemarks(question: AnalysisQuestion): boolean { return this.changedQuestionIds().has(question.questionId) && !question.localRemarks.trim(); }
   readableRisk(value: string): string { return value.charAt(0).toUpperCase() + value.slice(1); }
   isCompletedRunStatus(status: string | null | undefined): boolean { return status === 'completed' || status === 'completed_with_limitations'; }
   selectedOptionIdFor(question: AiAnalysisQuestion): string {
@@ -264,16 +276,51 @@ export class AiAnalysisComponent implements OnInit {
     return selectedOptionId && question.options.some(option => option.optionId === selectedOptionId) ? selectedOptionId : '';
   }
 
+  selectedOptionLabel(question: AiAnalysisQuestion): string {
+    return question.options.find(option => option.optionId === question.selectedOptionId)?.optionLabel || '';
+  }
+
   private replaceQuestion(questionId: string, change: Partial<AnalysisQuestion>): void { this.questions.update(items => items.map(item => item.questionId === questionId ? { ...item, ...change } : item)); }
+  private updateDraftRisk(questionId: string): void {
+    const original = this.analysis()?.questions.find(question => question.questionId === questionId);
+    const current = this.questions().find(question => question.questionId === questionId);
+    if (!original || !current) return;
+
+    if (!this.changedQuestionIds().has(questionId) || !current.localRemarks.trim()) {
+      const originalOption = original.options.find(option => option.optionId === original.selectedOptionId);
+      const originalWeight = original.optionWeight ?? originalOption?.riskWeight ?? null;
+      this.replaceQuestion(questionId, {
+        localOptionWeight: originalWeight,
+        localRiskScore: original.riskScore ?? (original.questionWeight !== null && original.questionWeight !== undefined && originalWeight !== null ? original.questionWeight * originalWeight : null),
+        localRiskBand: original.riskBand ?? originalOption?.riskBand ?? null,
+        riskSignal: original.riskSignal ?? originalOption?.riskSignal ?? null
+      });
+      return;
+    }
+
+    const selectedOption = current.options.find(option => option.optionId === current.selectedOptionId);
+    const optionWeight = selectedOption?.riskWeight ?? null;
+    this.replaceQuestion(questionId, {
+      localOptionWeight: optionWeight,
+      localRiskScore: current.questionWeight !== null && current.questionWeight !== undefined && optionWeight !== null ? current.questionWeight * optionWeight : null,
+      localRiskBand: selectedOption?.riskBand ?? null,
+      riskSignal: selectedOption?.riskSignal ?? null
+    });
+  }
+  private openInherentRisk(): void { this.router.navigate(['/sar', this.assessmentId()], { queryParams: { tab: 'inherent-risk' } }); }
   private applyAnalysis(response: AiAnalysisResponse): void {
     this.analysis.set(response);
-    this.questions.set(response.questions.map(question => ({
-      ...question,
-      localRiskBand: question.riskBand,
-      localRiskScore: question.riskScore,
-      localOptionWeight: question.optionWeight,
-      localRemarks: question.reviewerRemarks || ''
-    })));
+    this.questions.set(response.questions.map(question => {
+      const selectedOption = question.options.find(option => option.optionId === question.selectedOptionId);
+      return {
+        ...question,
+        localRiskBand: question.riskBand ?? selectedOption?.riskBand ?? null,
+        localRiskScore: question.riskScore ?? (question.questionWeight !== null && question.questionWeight !== undefined && selectedOption?.riskWeight !== null && selectedOption?.riskWeight !== undefined ? question.questionWeight * selectedOption.riskWeight : null),
+        localOptionWeight: question.optionWeight ?? selectedOption?.riskWeight ?? null,
+        riskSignal: question.riskSignal ?? selectedOption?.riskSignal ?? null,
+        localRemarks: question.reviewerRemarks || ''
+      };
+    }));
   }
   private syncAnalysisBaseline(changed: AnalysisQuestion[]): void {
     const updates = new Map(changed.map(question => [question.questionId, question]));

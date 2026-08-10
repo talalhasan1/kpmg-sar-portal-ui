@@ -37,7 +37,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
         <section class="sar-detail-top-layout">
           <section class="sar-detail-hero">
             <div class="sar-identity">
-              <a routerLink="/workspace" class="back detail-back">← Back to Workspace</a>
+              <a routerLink="/workspace" class="back-button">← Back to Workspace</a>
               <p class="eyebrow">SECURITY ASSESSMENT REQUEST</p>
               <div class="sar-id-row">
                 <span class="sar-id-chip">{{ assessment.sarReference || 'SAR request' }}</span>
@@ -296,6 +296,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                 <article class="report-document">
                   <header class="report-document-title"><p>KPMG CANADA</p><h1>Pre-Final Security Assessment Report</h1><span>Inherent Risk — Stage 1</span><div class="report-document-meta"><span>Assessment ID <b>{{ report.assessmentId }}</b></span><span>Generated <b>{{ report.generatedAt | date:'d MMM y, h:mm a' }}</b></span><span>Questionnaire <b>v{{ report.assessment.questionnaireVersion || '—' }}</b></span></div></header>
                   <section class="report-section report-risk-section"><h2>Inherent Risk Assessment</h2><div class="report-risk-overview"><p>OVERALL INHERENT RISK</p><strong [class]="'report-risk-level ' + riskClass(report.riskAssessment.inherentRiskLevel)">{{ readableStatus(report.riskAssessment.inherentRiskLevel) }}</strong><span>{{ report.riskAssessment.topRiskDrivers.length }} primary risk drivers identified</span><div class="report-risk-drivers">@for (driver of report.riskAssessment.topRiskDrivers; track driver.domain) { <span [class]="'risk-' + driver.level">{{ driver.domain }}</span> }</div></div><p>{{ report.riskAssessment.executiveSummary || 'Executive summary is not available.' }}</p></section>
+                  @if (report.vendorReputation?.summary) { <section class="report-section"><h2>Vendor Reputation</h2><p class="report-vendor-reputation-summary">{{ report.vendorReputation!.summary }}</p></section> }
                   <section class="report-section"><h2>Business Contact Details</h2><div class="report-field-grid"><div><span>Project name</span><strong>{{ report.assessment.technologyName || 'Not provided' }}</strong></div><div><span>Business unit</span><strong>{{ report.businessContactDetails.businessUnit || 'Not provided' }}</strong></div><div><span>Business owner</span><strong>{{ report.businessContactDetails.sponsorBusinessOwner || 'Not provided' }}</strong></div><div><span>Questionnaire version</span><strong>{{ report.assessment.questionnaireVersion || 'Not provided' }}</strong></div></div></section>
                   <section class="report-section"><h2>Solution & Architecture</h2><div class="report-field-grid"><div><span>Solution overview</span><strong>{{ report.solutionOverview.businessFunctionSolutionOverview || 'Not provided' }}</strong></div><div><span>Architecture document</span><strong>{{ report.architecture.filename || 'Not provided' }}</strong></div><div><span>Hosting model</span><strong>{{ report.hosting.hostingModel || 'Not provided' }}</strong></div><div><span>Hosted by / accessed by</span><strong>{{ report.hosting.hostedBy || 'Not provided' }} · {{ report.hosting.accessedBy || 'Not provided' }}</strong></div></div></section>
                   <section class="report-section"><h2>Data, Continuity & Third-Party Measures</h2><div class="report-field-grid"><div><span>Data residency</span><strong>{{ report.dataHosted.dataResidency || 'Not provided' }}</strong></div><div><span>Confidentiality / integrity</span><strong>{{ report.dataHosted.confidentiality || 'Not provided' }} · {{ report.dataHosted.integrity || 'Not provided' }}</strong></div><div><span>Business continuity</span><strong>{{ report.businessContinuity.businessContinuityRating || 'Not provided' }} · {{ report.businessContinuity.rpoRto || 'Not provided' }}</strong></div><div><span>Third-party assurance</span><strong>{{ report.thirdPartyMeasures.thirdPartyAssessment || 'Not provided' }} · SLA: {{ report.thirdPartyMeasures.sla || 'Not provided' }}</strong></div></div><div class="report-narrative"><span>Data flow</span><p>{{ report.dataFlow.dataFlow || 'Not provided' }}</p></div></section>
@@ -436,7 +437,11 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   });
   readonly assessmentId = signal(''); readonly loadingDetails = signal(false); readonly loadingIntake = signal(false); readonly loadingInherentRisk = signal(false); readonly error = signal(''); readonly intakeError = signal(''); readonly inherentRiskError = signal('');
   readonly displaySections = computed<IntakeOverviewSection[]>(() => { const overview = this.intake(); if (!overview) return []; const order = ['general', 'solution', 'hosting_data', 'operations', 'security_access', 'findings']; const sections = overview.sections.filter((section: IntakeOverviewSection) => section.questions.length > 0).slice().sort((first: IntakeOverviewSection, second: IntakeOverviewSection) => (order.indexOf(first.code) === -1 ? order.length : order.indexOf(first.code)) - (order.indexOf(second.code) === -1 ? order.length : order.indexOf(second.code))); if (overview.triage?.length) sections.push({ code: 'triage', title: 'SAR Triage', questions: overview.triage }); return sections; });
-  ngOnInit(): void { this.assessmentId.set(this.route.snapshot.paramMap.get('id') || ''); this.loadDetails(); this.loadIntakeOverview(); this.loadInherentRisk(); }
+  ngOnInit(): void {
+    this.assessmentId.set(this.route.snapshot.paramMap.get('id') || '');
+    if (this.route.snapshot.queryParamMap.get('tab') === 'inherent-risk') this.activeTab.set('Inherent Risk');
+    this.loadDetails(); this.loadIntakeOverview(); this.loadInherentRisk();
+  }
   ngOnDestroy(): void {
     this.vendorReputationPollingSubscription?.unsubscribe();
     this.vendorReputationPollingSubscription = null;
@@ -636,7 +641,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   }
   isChecklistItemMissing(item: DocumentChecklistItem): boolean { return item.effectiveVerdict === 'Required' && !this.matchingDocument(item); }
   matchingDocument(item: DocumentChecklistItem): AssessmentDocument | undefined { return this.documents().find(document => document.system_document_type === item.documentType); }
-  supportsChecklistUpload(item: DocumentChecklistItem): boolean { return !!this.matchingDocument(item) || item.effectiveVerdict === 'Required' || item.effectiveVerdict === 'Recommended'; }
+  supportsChecklistUpload(_item: DocumentChecklistItem): boolean { return true; }
   checklistVerdictClass(verdict: string): string { return verdict.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
   shouldShowChecklistReason(item: DocumentChecklistItem): boolean { const draft = this.checklistDraftFor(item); return draft.selectedVerdict !== item.baseVerdict || !!draft.reason; }
   downloadReport(reportId: string | undefined): void {

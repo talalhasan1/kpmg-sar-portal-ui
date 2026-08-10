@@ -45,7 +45,7 @@ import { ThemeService } from './theme.service';
       @if (auth.isAuthenticated()) {
         <div class="user-session"><span class="user-session-name">{{ auth.userName() }}</span>@if (auth.roles().length) { <span class="user-session-role">{{ auth.roles()[0] }}</span> }</div>
       }
-      <button class="avatar" type="button" [attr.aria-label]="auth.isAuthenticated() ? 'Sign out' : 'Developer session'" [title]="auth.isAuthenticated() ? 'Sign out' : 'Developer session'" (click)="signOut()">{{ auth.isAuthenticated() ? auth.userInitials() : 'DV' }}</button>
+      <button class="avatar" type="button" [class.sign-out-avatar]="auth.isAuthenticated()" [attr.aria-label]="auth.isAuthenticated() ? 'Sign out' : 'Developer session'" [attr.data-tooltip]="auth.isAuthenticated() ? 'Sign out' : null" [title]="auth.isAuthenticated() ? 'Sign out' : 'Developer session'" (click)="signOut()">{{ auth.isAuthenticated() ? auth.userInitials() : 'DV' }}</button>
     </header>
 
     <main>

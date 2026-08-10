@@ -1,16 +1,17 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { finalize } from 'rxjs';
+import { Subscription, finalize } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
 import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, BlankQuestionSection } from '../api/api.models';
+import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.component';
 
 @Component({
   selector: 'sar-assessment',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule],
+  imports: [CommonModule, ReactiveFormsModule, InherentRiskAnnexureComponent],
   template: `
     <main class="assessment-page">
     <section class="overview-heading">
@@ -58,13 +59,17 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
           </div>
         </section>
         @for (section of displaySections; track section.sectionCode) {
-          <section class="screenshot-section" [attr.id]="section.sectionCode">
+          <section class="screenshot-section" [attr.id]="section.sectionCode" [class.findings-restricted]="section.sectionCode === 'findings' && findingsRestricted()">
             <header class="section-bar">
               <div class="section-bar-title">
                 <span class="section-eyebrow">Assessment section</span>
                 <h2>{{ sectionTitle(section.sectionCode) }}</h2>
               </div>
+              @if (section.sectionCode === 'triage') { <sar-inherent-risk-annexure triggerOnly /> }
             </header>
+            @if (section.sectionCode === 'findings' && findingsRestricted()) {
+              <p class="findings-restriction-notice" role="status">Findings are not applicable for a new technology. Select a production option in Solution to add findings.</p>
+            }
             <div class="question-grid" [class.findings-grid]="section.sectionCode === 'findings'">
               @for (question of section.questions; track question.questionId) {
                 <div class="screenshot-question" [class.invalid-question]="controlFor(question).touched && controlFor(question).invalid">
@@ -82,15 +87,17 @@ import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, Blan
         }
       </form>
     }
+    <sar-inherent-risk-annexure overlayOnly />
     </main>
   `
 })
-export class AssessmentComponent implements OnInit {
+export class AssessmentComponent implements OnDestroy, OnInit {
   private readonly api = inject(SarApiService);
   private readonly router = inject(Router);
   questionnaire: ActiveIntakeQuestionnaire | null = null;
   questionnaireForm = new FormGroup<Record<string, FormControl<string>>>({});
   loading = false; error = ''; success = '';
+  private findingsAvailabilitySubscription: Subscription | null = null;
 
   ngOnInit(): void {
     this.loading = true;
@@ -106,10 +113,12 @@ export class AssessmentComponent implements OnInit {
           controls[question.questionId] = new FormControl('', { nonNullable: true, validators: question.required ? Validators.required : [] });
         }
         this.questionnaireForm = new FormGroup(controls);
+        this.watchFindingsAvailability();
       },
       error: () => this.error = 'The active questionnaire could not be loaded. Check that the backend is running on http://127.0.0.1:8000.'
     });
   }
+  ngOnDestroy(): void { this.findingsAvailabilitySubscription?.unsubscribe(); }
 
   get displaySections(): BlankQuestionSection[] {
     if (!this.questionnaire) return [];
@@ -125,6 +134,14 @@ export class AssessmentComponent implements OnInit {
   get vendorNameControl(): FormControl<string> { return this.questionnaireForm.controls['vendorName']; }
   get productNameControl(): FormControl<string> { return this.questionnaireForm.controls['productName']; }
   controlFor(q: BlankQuestion): FormControl<string> { return this.questionnaireForm.controls[q.questionId]; }
+  findingsRestricted(): boolean {
+    const productionQuestion = this.productionQuestion();
+    if (!productionQuestion) return false;
+    const selectedOptionId = this.controlFor(productionQuestion)?.value;
+    const selectedOption = productionQuestion.options.find(option => option.optionId === selectedOptionId);
+    const optionValue = (selectedOption?.optionCode || selectedOption?.optionLabel || '').trim().toLowerCase();
+    return optionValue === 'yes';
+  }
   sectionTitle(code: string | null): string { return code === 'hosting_data' ? 'Hosting & Data' : code === 'triage' ? 'SAR Triage' : this.formatName(code); }
   formatName(value: string | null): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Assessment'; }
   saveForm(): void { this.submitAssessment(); }
@@ -135,7 +152,7 @@ export class AssessmentComponent implements OnInit {
     const responses: AssessmentResponseInput[] = this.allQuestions.reduce<AssessmentResponseInput[]>((items, question) => {
       const rawValue = this.controlFor(question).value;
       const value = question.responseType === 'single_select' ? rawValue : rawValue.trim();
-      if (!value) return items;
+      if (!value || (question.sectionCode === 'findings' && this.findingsRestricted())) return items;
       items.push(question.responseType === 'single_select'
         ? { questionId: question.questionId, selectedOptionId: value }
         : { questionId: question.questionId, answerValue: value });
@@ -155,5 +172,31 @@ export class AssessmentComponent implements OnInit {
       },
       error: () => this.error = 'Assessment submission failed. Please review the API response and try again.'
     });
+  }
+
+  private productionQuestion(): BlankQuestion | undefined {
+    return this.allQuestions.find(question => question.sectionCode === 'solution'
+      && /production|new/i.test(`${question.questionCode} ${question.label}`));
+  }
+
+  private watchFindingsAvailability(): void {
+    this.findingsAvailabilitySubscription?.unsubscribe();
+    const productionQuestion = this.productionQuestion();
+    if (!productionQuestion) return;
+    this.syncFindingsAvailability();
+    this.findingsAvailabilitySubscription = this.controlFor(productionQuestion).valueChanges.subscribe(() => this.syncFindingsAvailability());
+  }
+
+  private syncFindingsAvailability(): void {
+    const restrictFindings = this.findingsRestricted();
+    for (const question of this.allQuestions.filter(item => item.sectionCode === 'findings')) {
+      const control = this.controlFor(question);
+      if (restrictFindings) {
+        control.reset('', { emitEvent: false });
+        control.disable({ emitEvent: false });
+      } else {
+        control.enable({ emitEvent: false });
+      }
+    }
   }
 }

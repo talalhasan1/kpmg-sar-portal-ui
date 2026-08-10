@@ -27,6 +27,7 @@ class FakeSarApiService {
   vendorCurrentResponse = vendorCurrent();
   vendorCurrentQueue: VendorReputationCurrentStatus[] = [];
   vendorViewResponse = vendorView();
+  reportPreviewResponse: ReportPreview | null = reportPreview();
   updateQuestionError: unknown = null;
   submitChecklistError: unknown = null;
   calculateCalls = 0;
@@ -41,6 +42,7 @@ class FakeSarApiService {
   documentCalls = 0;
   vendorCurrentCalls = 0;
   vendorViewCalls = 0;
+  reportPreviewCalls = 0;
 
   getAssessmentDetails(): Observable<AssessmentDetails> {
     this.getDetailsCalls += 1;
@@ -77,7 +79,7 @@ class FakeSarApiService {
 
   getIntakeOverview() { this.intakeCalls += 1; return of(this.intakeResponse); }
   getInherentRisk() { return of(this.inherentRiskResponse); }
-  getReportPreview() { return of(null); }
+  getReportPreview() { this.reportPreviewCalls += 1; return of(this.reportPreviewResponse); }
   getVendorReputationCurrent() {
     this.vendorCurrentCalls += 1;
     return of(this.vendorCurrentQueue.shift() || this.vendorCurrentResponse);
@@ -102,7 +104,7 @@ describe('SarDetailComponent checklist submission polling', () => {
       providers: [
         { provide: SarApiService, useValue: api },
         { provide: EntraAuthService, useValue: auth },
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'assessment-1' } } } }
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'assessment-1' }, queryParamMap: { get: () => null } } } }
       ]
     });
     fixture = TestBed.createComponent(SarDetailComponent);
@@ -213,6 +215,45 @@ describe('SarDetailComponent checklist submission polling', () => {
     component.details.set(ownedDetails('COMPLETED', 'different-owner', availableReport()));
 
     expect(component.canOpenReport()).toBeTrue();
+  });
+
+  it('renders the persisted Vendor Reputation summary from the report preview response', () => {
+    const summary = 'Persisted Vendor Reputation summary';
+    api.reportPreviewResponse = reportPreview({ summary });
+    component.details.set(assessmentDetails('COMPLETED', 1, availableReport()));
+
+    component.selectTab('Assessment Report');
+    fixture.detectChanges();
+
+    expect(api.reportPreviewCalls).toBe(1);
+    expect(api.vendorCurrentCalls).toBe(0);
+    expect(api.vendorViewCalls).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain('Inherent Risk Assessment');
+    expect(fixture.nativeElement.textContent).toContain('Vendor Reputation');
+    expect(fixture.nativeElement.textContent).toContain(summary);
+    expect(fixture.nativeElement.textContent).toContain('Business Contact Details');
+  });
+
+  it('does not render a Vendor Reputation section when the report preview value is null', () => {
+    api.reportPreviewResponse = reportPreview(null);
+    component.details.set(assessmentDetails('COMPLETED', 1, availableReport()));
+
+    component.selectTab('Assessment Report');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Vendor Reputation');
+    expect(fixture.nativeElement.textContent).toContain('Business Contact Details');
+  });
+
+  it('does not render a Vendor Reputation section when its summary is null', () => {
+    api.reportPreviewResponse = reportPreview({ summary: null });
+    component.details.set(assessmentDetails('COMPLETED', 1, availableReport()));
+
+    component.selectTab('Assessment Report');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Vendor Reputation');
+    expect(fixture.nativeElement.textContent).toContain('Business Contact Details');
   });
 
   it('shows the read-only access chip when Entra access is not writable', () => {
@@ -665,6 +706,26 @@ function availableReport(reportId = 'report-1', status = 'available'): NonNullab
     originalFilename: 'assessment-report.docx',
     fileSizeBytes: 100,
     createdAt: '2026-08-08T00:00:00Z',
+    limitations: []
+  };
+}
+
+function reportPreview(vendorReputation: ReportPreview['vendorReputation'] = null): ReportPreview {
+  return {
+    assessmentId: 'assessment-1',
+    generatedAt: '2026-08-08T00:00:00Z',
+    assessment: { technologyName: 'Test technology', sourceSystem: 'test', questionnaireVersion: '1' },
+    riskAssessment: { inherentRiskLevel: 'low', executiveSummary: 'Test risk summary.', status: 'completed', topRiskDrivers: [] },
+    businessContactDetails: { businessUnit: 'Technology', sponsorBusinessOwner: 'Test owner' },
+    solutionOverview: { launchDate: null, businessFunctionSolutionOverview: 'Test solution' },
+    architecture: { architectureDetails: null, documentId: null, filename: null, contentType: null },
+    hosting: { hostingModel: null, hostedBy: null, accessedBy: null },
+    dataHosted: { dataResidency: null, confidentiality: null, integrity: null },
+    dataFlow: { dataFlow: null },
+    businessContinuity: { businessContinuityRating: null, rpoRto: null, backupAndRestore: null },
+    thirdPartyMeasures: { thirdPartyAssessment: null, sla: null },
+    documentChecklist: { summary: null, status: 'complete', items: [], missingRequiredCount: 0 },
+    vendorReputation,
     limitations: []
   };
 }

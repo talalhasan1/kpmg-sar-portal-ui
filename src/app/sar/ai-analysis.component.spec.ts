@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AccountInfo } from '@azure/msal-browser';
 import { of, throwError } from 'rxjs';
 
@@ -57,7 +57,8 @@ describe('AiAnalysisComponent ownership and workflow gating', () => {
       providers: [
         { provide: SarApiService, useValue: api },
         { provide: EntraAuthService, useValue: auth },
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'assessment-1' } } } }
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'assessment-1' } } } },
+        { provide: Router, useValue: { navigate: () => Promise.resolve(true) } }
       ]
     });
     fixture = TestBed.createComponent(AiAnalysisComponent);
@@ -117,6 +118,7 @@ describe('AiAnalysisComponent ownership and workflow gating', () => {
   });
 
   it('selects the response option returned by selectedOptionId', () => {
+    setDetails('AWAITING_CHECKLIST_REVIEW', 'owner-oid');
     api.analysisResponse = {
       ...aiAnalysis(),
       questions: [{
@@ -135,6 +137,8 @@ describe('AiAnalysisComponent ownership and workflow gating', () => {
 
     const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
     expect(select.value).toBe('option-one-team');
+    expect(component.questions()[0].localRiskBand).toBe('low');
+    expect(component.questions()[0].riskSignal).toBeNull();
   });
 
   it('does not submit AI changes when editing is not allowed', () => {

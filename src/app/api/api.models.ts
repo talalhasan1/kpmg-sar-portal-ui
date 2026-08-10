@@ -434,6 +434,10 @@ export interface ReportPreviewChecklistItem {
   reviewerReason: string | null;
 }
 
+export interface ReportPreviewVendorReputation {
+  summary: string | null;
+}
+
 export interface ReportPreview {
   assessmentId: string;
   generatedAt: string;
@@ -448,6 +452,6 @@ export interface ReportPreview {
   businessContinuity: { businessContinuityRating: string | null; rpoRto: string | null; backupAndRestore: string | null };
   thirdPartyMeasures: { thirdPartyAssessment: string | null; sla: string | null };
   documentChecklist: { summary: string | null; status: string; items: ReportPreviewChecklistItem[]; missingRequiredCount: number };
-  vendorReputation: unknown | null;
+  vendorReputation: ReportPreviewVendorReputation | null;
   limitations: string[];
 }

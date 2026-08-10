@@ -1201,6 +1201,7 @@ label small {
 .findings-grid .screenshot-question {
   grid-column: 1;
 }
+.findings-restricted { background:rgba(247,250,252,.84) !important; }.findings-restricted .question-grid { opacity:.6; pointer-events:none; }.findings-restriction-notice { margin:0 20px; padding:10px 12px; border:1px solid #cde1ed; border-radius:8px; background:#eef7fc; color:#496f87; font-size:12px; line-height:1.45; }
 .overview-submit {
   margin-top: 22px;
 }
@@ -3151,6 +3152,8 @@ body:has(.workspace-heading) {
 }
 
 .ai-response-cell select { height: 36px; }
+.ai-response-readonly { display:block; min-height:36px; padding:9px 10px; border:1px solid #d5e3ed; border-radius:6px; background:#f6fafc; color:#163454; font:600 12px 'DM Sans',sans-serif; line-height:1.35; }
+.ai-remarks-readonly { min-height:64px; margin:0; padding:9px 10px; border:1px solid #d5e3ed; border-radius:6px; background:#f6fafc; color:#526d84; font-size:11px; line-height:1.45; white-space:pre-wrap; }.ai-remarks-empty { display:block; min-height:64px; padding:10px; border:1px dashed #d5e3ed; border-radius:6px; color:#8194a3; font-size:11px; font-style:italic; }
 .ai-risk-cell { padding-top: 3px; }
 .ai-explain-cell { padding-right: 5px; }
 .ai-explain-cell p { color: #526d84; font-size: 11px; line-height: 1.43; }
@@ -3853,6 +3856,33 @@ body:has(.sar-detail-page) {
 
 .vendor-risk-title { width: 100%; }
 .vendor-risk-title .vendor-rerun-button { margin-left: auto; }
+
+/* Give AI response review the same glassy risk-card treatment as Vendor Reputation. */
+.ai-analysis-intro { position:relative; overflow:hidden; isolation:isolate; border-color:rgba(196,220,236,.9); border-radius:13px; background:linear-gradient(118deg,rgba(255,255,255,.96),rgba(237,248,254,.94)); box-shadow:0 12px 26px rgba(27,73,103,.13),inset 0 1px rgba(255,255,255,.96); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); }
+.ai-analysis-intro::after { position:absolute; z-index:-1; inset:0; content:''; pointer-events:none; background:radial-gradient(circle at 94% 16%,rgba(87,182,228,.15),transparent 24%); }
+
+/* Shared return control: the same clear, compact action on every screen. */
+.back-button { display:inline-flex; align-items:center; width:fit-content; min-height:34px; margin-bottom:16px; padding:0 11px; border:1px solid #b8d9ed; border-radius:7px; background:linear-gradient(180deg,#fbfdff,#eef7fc); color:#1769aa; font-size:11px; font-weight:800; line-height:1; text-decoration:none; transition:border-color .2s ease,background .2s ease,box-shadow .2s ease,transform .2s ease; }
+.back-button:hover { border-color:#75bce3; background:#e9f6fd; box-shadow:0 5px 13px rgba(33,122,177,.12); color:#0b5d9c; transform:translateX(-2px); }
+.back-button:focus-visible { outline:3px solid rgba(37,143,203,.28); outline-offset:2px; }
+
+/* The initials control is an account action, so make the sign-out result explicit before click. */
+.avatar.sign-out-avatar { position:relative; }
+.avatar.sign-out-avatar::after { position:absolute; z-index:30; top:calc(100% + 9px); right:0; padding:7px 9px; border-radius:6px; background:#143b5b; box-shadow:0 7px 16px rgba(9,45,72,.2); color:#fff; content:attr(data-tooltip); font:700 11px 'DM Sans',sans-serif; letter-spacing:.1px; opacity:0; pointer-events:none; transform:translateY(-3px); transition:opacity .16s ease,transform .16s ease; white-space:nowrap; }
+.avatar.sign-out-avatar::before { position:absolute; z-index:31; top:calc(100% + 4px); right:12px; width:8px; height:8px; background:#143b5b; content:''; opacity:0; pointer-events:none; transform:rotate(45deg) translateY(-3px); transition:opacity .16s ease,transform .16s ease; }
+.avatar.sign-out-avatar:hover::after,.avatar.sign-out-avatar:hover::before,.avatar.sign-out-avatar:focus-visible::after,.avatar.sign-out-avatar:focus-visible::before { opacity:1; transform:translateY(0); }
+.avatar.sign-out-avatar:focus-visible { outline:3px solid rgba(37,143,203,.3); outline-offset:2px; }
+
+/* Inherent-risk annexure: an informational drawer shared by intake and AI review. */
+.annexure-trigger { display:inline-flex; min-height:34px; align-items:center; gap:7px; padding:0 11px; border:1px solid #bdd8e9; border-radius:7px; background:#fff; color:#1769aa; cursor:pointer; font:800 11px 'DM Sans',sans-serif; white-space:nowrap; transition:border-color .18s ease,background .18s ease,box-shadow .18s ease; }.annexure-trigger span { display:grid; width:15px; height:15px; place-items:center; border-radius:50%; background:#1769aa; color:#fff; font:800 10px Georgia,serif; }.annexure-trigger:hover { border-color:#74b9df; background:#f1f9fd; box-shadow:0 4px 12px rgba(25,108,162,.12); }
+.annexure-backdrop { position:fixed; z-index:9998; inset:0; background:rgba(9,35,55,.45); backdrop-filter:blur(3px); }
+.annexure-drawer { position:fixed; z-index:9999; inset:0; display:flex; width:100vw; max-width:none; flex-direction:column; border:0; background:#f8fcff; box-shadow:-20px 0 48px rgba(11,48,77,.24); animation:annexure-slide-in-right .26s ease-out; color:#183653; }
+.annexure-header { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; padding:28px 30px 23px; border-bottom:1px solid #d5e5ef; background:linear-gradient(125deg,#fff 0%,#e8f6fd 100%); }.annexure-header p { margin:0 0 7px; color:#37769f; font-size:10px; font-weight:800; letter-spacing:1px; }.annexure-header h2 { margin:0; color:#102d50; font-size:23px; letter-spacing:-.4px; }.annexure-header span { display:block; margin-top:6px; color:#5c778d; font-size:12px; }.annexure-close { display:grid; width:32px; height:32px; flex:0 0 auto; place-items:center; border:1px solid #c5dbe9; border-radius:7px; background:#fff; color:#28536f; cursor:pointer; font-size:24px; line-height:1; }.annexure-close:hover { background:#eef7fc; color:#0d609c; }
+.annexure-body { overflow:auto; padding:22px 30px 42px; }.annexure-overview { padding:16px; border:1px solid #bcddec; border-radius:10px; background:linear-gradient(120deg,#f3fbff,#e8f6fc); }.annexure-overview strong { color:#123d60; font-size:14px; }.annexure-overview p,.annexure-note,.annexure-questions p { color:#57728a; font-size:12px; line-height:1.55; }.annexure-overview code { display:block; margin-top:12px; padding:9px 10px; border-radius:6px; background:rgba(255,255,255,.75); color:#135b8d; font:700 11px Consolas,monospace; }.annexure-section { margin-top:24px; }.annexure-section h3 { margin:0 0 11px; color:#234764; font-size:14px; }.annexure-section ul { display:grid; gap:8px; margin:0; padding-left:19px; color:#57728a; font-size:12px; line-height:1.45; }.annexure-bands { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }.annexure-bands span { display:grid; gap:3px; padding:10px; border-radius:8px; font-size:12px; }.annexure-bands small { font-size:10px; }.annexure-bands .low { background:#e8f8ef; color:#16744b; }.annexure-bands .medium { background:#fff3d9; color:#a86b06; }.annexure-bands .high { background:#ffebeb; color:#bd3a3a; }.annexure-questions { display:grid; gap:9px; }.annexure-questions article { padding:12px; border:1px solid #d8e6ef; border-radius:8px; background:#fff; }.annexure-question-heading { display:flex; align-items:center; gap:8px; margin-bottom:7px; }.annexure-question-heading span { color:#1769aa; font-size:11px; font-weight:900; }.annexure-question-heading b { padding:3px 6px; border-radius:4px; background:#eaf6fc; color:#17669b; font-size:10px; }.annexure-question-heading small { margin-left:auto; color:#6b8498; font-size:10px; }.annexure-questions strong { color:#294b65; font-size:12px; }.annexure-questions p { margin:5px 0 0; }
+@keyframes annexure-slide-in-right { from { transform:translateX(100%); } to { transform:translateX(0); } }
+@media (max-width:600px) { .annexure-header,.annexure-body { padding-left:20px; padding-right:20px; }.annexure-bands { grid-template-columns:1fr; }.annexure-trigger { font-size:10px; } }
+
+.ai-remarks-required { border-color:#e5a04a !important; box-shadow:0 0 0 3px rgba(234,169,73,.12); }.ai-remarks-required-note { display:block; margin-top:5px; color:#ad6908; font-size:10px; font-weight:700; line-height:1.35; }
 
 @media (max-width: 700px) {
   .vendor-summary-card { top: 0; }
