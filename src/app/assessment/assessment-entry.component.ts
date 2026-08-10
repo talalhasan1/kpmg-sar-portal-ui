@@ -32,13 +32,13 @@ import { Router, RouterLink } from '@angular/router';
     </section>
 
     <section class="entry-upload-notice" id="excel-upload-notice" role="status">
-      <strong>Excel upload is not yet supported.</strong>
-      <span>Please use the manual questionnaire for now. You can still download the sample workbook below.</span>
+      <strong>Excel upload and template download are not yet supported.</strong>
+      <span>Please use the manual questionnaire for now.</span>
     </section>
 
     <section class="template-download entry-template-download">
-      <span>Need a starting point? Download the sample Security Assessment Q/A workbook.</span>
-      <button type="button" class="text-link" (click)="downloadTemplate()">Download template</button>
+      <span>A sample Security Assessment Q/A workbook will be available soon.</span>
+      <button type="button" class="text-link" disabled aria-describedby="excel-upload-notice">Download template — Coming soon</button>
     </section>
   `
 })
@@ -46,14 +46,4 @@ export class AssessmentEntryComponent {
   constructor(private readonly router: Router) {}
 
   openManualForm(): void { this.router.navigateByUrl('/assessment/new/manual'); }
-
-  downloadTemplate(): void {
-    const blob = new Blob(['Section,Question,Response\nTechnology,Technology name,\nTriage,Data classification,'], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'security-assessment-questionnaire-template.csv';
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
 }

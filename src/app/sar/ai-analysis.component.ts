@@ -86,7 +86,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
               </div>
               <div class="ai-response-cell">
                 @if (question.options.length) {
-                  <select [disabled]="!canEdit()" [value]="question.selectedOptionId || ''" (change)="changeOption(question.questionId, $any($event.target).value || null)">
+                  <select [disabled]="!canEdit()" [value]="selectedOptionIdFor(question)" (change)="changeOption(question.questionId, $any($event.target).value || null)">
                     <option value="">Select a response</option>
                     @for (option of question.options; track option.optionId) {
                       <option [value]="option.optionId">{{ option.optionLabel }}</option>
@@ -259,6 +259,10 @@ export class AiAnalysisComponent implements OnInit {
   riskCount(band: string): number { return this.questions().filter(question => question.localRiskBand === band).length; }
   readableRisk(value: string): string { return value.charAt(0).toUpperCase() + value.slice(1); }
   isCompletedRunStatus(status: string | null | undefined): boolean { return status === 'completed' || status === 'completed_with_limitations'; }
+  selectedOptionIdFor(question: AiAnalysisQuestion): string {
+    const selectedOptionId = question.selectedOptionId;
+    return selectedOptionId && question.options.some(option => option.optionId === selectedOptionId) ? selectedOptionId : '';
+  }
 
   private replaceQuestion(questionId: string, change: Partial<AnalysisQuestion>): void { this.questions.update(items => items.map(item => item.questionId === questionId ? { ...item, ...change } : item)); }
   private applyAnalysis(response: AiAnalysisResponse): void {
