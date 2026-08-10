@@ -1,11 +1,12 @@
-import { CommonModule, DatePipe, DecimalPipe, TitleCasePipe } from '@angular/common';
+import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { defaultIfEmpty, filter, finalize, switchMap, take, takeUntil, tap, timer } from 'rxjs';
+import { Subject, Subscription, defaultIfEmpty, filter, finalize, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
-import { AssessmentDetails, AssessmentDocument, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview } from '../api/api.models';
+import { AssessmentDetails, AssessmentDocument, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview, VendorReputationCurrentStatus, VendorReputationView } from '../api/api.models';
+import { EntraAuthService } from '../auth/entra-auth.service';
 
 interface IntakeQuestionDraft {
   selectedOptionId: string | null;
@@ -21,7 +22,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
 @Component({
   selector: 'sar-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, DatePipe, DecimalPipe, TitleCasePipe],
+  imports: [CommonModule, RouterLink, DatePipe, DecimalPipe],
   template: `
     <main class="sar-detail-page">
       @if (loadingDetails()) {
@@ -50,14 +51,14 @@ type InherentRiskPollingResult = AssessmentDetails | null;
           <div class="sar-overview-main">
             <div class="sar-progress-header"><div><p>ASSESSMENT PROGRESS</p><strong>{{ assessment.progressPercent || 0 }}% complete</strong></div><span class="detail-status" [class]="'detail-status ' + statusClass(assessment.status)">{{ readableStatus(assessment.status) }}</span></div>
             <div class="sar-progress-track"><span [style.width.%]="assessment.progressPercent || 0"></span></div>
-            <div class="sar-owner-line"><span>Requested by <strong>{{ assessment.requestedBy || '—' }}</strong></span><span>Owner <strong>{{ assessment.owner?.username || 'Unassigned' }}</strong></span><span>Last updated <strong>{{ assessment.updatedAt | date:'d MMM y, h:mm a' }}</strong></span></div>
+            <div class="sar-owner-line"><span>Requested by <strong>{{ assessment.requestedBy || '—' }}</strong></span><span>Owner <strong>{{ assessment.owner?.username || 'Unassigned' }}</strong></span>@if (showReadOnlyAccess()) { <span class="read-only-chip"><span></span>Read-only access</span> }<span>Last updated <strong>{{ assessment.updatedAt | date:'d MMM y, h:mm a' }}</strong></span></div>
           </div>
           <div
             class="sar-overview-risk"
             [class]="'sar-overview-risk risk-' + (assessment.risk?.level || 'unknown')"
           >
             <span>INHERENT RISK</span>
-            <strong>{{ assessment.risk?.level ? (assessment.risk!.level | titlecase) : 'Pending' }}</strong>
+            <strong>{{ displayInherentRiskLevel(assessment.risk?.level) }}</strong>
           </div>
           </section>
         </section>
@@ -201,9 +202,9 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                     </div>
                     <div class="inherent-risk-result">
                       <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(riskAnalysis.inherentRisk.level)">
-                        {{ readableStatus(riskAnalysis.inherentRisk.level) }}
+                        {{ displayInherentRiskLevel(riskAnalysis.inherentRisk.level) }}
                       </span>
-                      <strong>{{ riskAnalysis.inherentRisk.label || readableStatus(riskAnalysis.inherentRisk.level) }}</strong>
+                      <strong>{{ riskAnalysis.inherentRisk.level === 'not_assessed' ? 'N/A' : (riskAnalysis.inherentRisk.label || displayInherentRiskLevel(riskAnalysis.inherentRisk.level)) }}</strong>
                       @if (riskAnalysis.inherentRisk.highRiskQuestionCount > 0) {
                         <span class="risk-alert-pill">◉ {{ riskAnalysis.inherentRisk.highRiskQuestionCount }} questions carry a high risk rating</span>
                       }
@@ -211,22 +212,43 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                     <p class="inherent-supporting-text">{{ riskAnalysis.inherentRisk.sourceText || 'Derived from SAR triage questions.' }}</p>
                   </div>
 
+                  @if (vendorReputationApplicable() === true) {
                   <div class="inherent-summary-section vendor-reputation-summary">
                     <div class="inherent-summary-title">
-                      <p>VENDOR REPUTATION BAND</p>
+                      <p>VENDOR REPUTATION</p>
                       <a [routerLink]="['/sar', assessmentId(), 'vendor-reputation']">Vendor Reputation Breakdown — Review &amp; Add Sources →</a>
                     </div>
-                    <div class="inherent-risk-result">
-                      <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(vendorRiskLevel(assessment.vendorReputation?.status))">
-                        {{ readableStatus(vendorRiskLevel(assessment.vendorReputation?.status)) }}
-                      </span>
-                      <strong>{{ vendorRiskLabel(assessment.vendorReputation?.status) }}</strong>
-                    </div>
-                    <p class="inherent-supporting-text" id="vendor-reputation">{{ vendorReputationText(assessment.vendorReputation?.status) }}</p>
-                    @if (assessment.vendorReputation?.errorSummary) {
-                      <span class="vendor-limitation-pill">{{ assessment.vendorReputation!.errorSummary }}</span>
+                      @if (loadingVendorReputationSummary() && !vendorReputationView()) {
+                        <div class="inherent-risk-result"><strong>Vendor Reputation Assessment Pending</strong></div>
+                        <p class="inherent-supporting-text" id="vendor-reputation">Vendor reputation analysis is being prepared.</p>
+                      } @else if (vendorReputationView()?.overallAssessment; as overallAssessment) {
+                      <div class="inherent-risk-result">
+                        <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(overallAssessment.riskBand)">
+                          {{ readableStatus(overallAssessment.riskBand) }}
+                        </span>
+                        <strong>{{ readableStatus(overallAssessment.riskBand) }} Risk Vendor</strong>
+                      </div>
+                      <p class="inherent-supporting-text" id="vendor-reputation">{{ overallAssessment.riskRationale }}</p>
+                    } @else if (vendorReputationCurrent()?.status === 'failed') {
+                      <div class="inherent-risk-result"><strong>Vendor Reputation Unavailable</strong></div>
+                      <p class="inherent-supporting-text" id="vendor-reputation">{{ vendorReputationCurrent()?.error_summary || 'Vendor reputation analysis is unavailable.' }}</p>
+                    } @else if (vendorReputationCurrent()?.status === 'running' || vendorReputationCurrent()?.status === 'queued') {
+                      <div class="inherent-risk-result"><strong>Vendor Reputation In Progress</strong></div>
+                      <p class="inherent-supporting-text" id="vendor-reputation">Vendor reputation analysis is still in progress.</p>
+                    } @else {
+                      <div class="inherent-risk-result"><strong>Vendor Reputation Assessment Pending</strong></div>
+                      <p class="inherent-supporting-text" id="vendor-reputation">A vendor reputation assessment is not available yet.</p>
+                    }
+                    @if (vendorReputationSummaryError()) {
+                      <span class="vendor-limitation-pill">{{ vendorReputationSummaryError() }}</span>
                     }
                   </div>
+                  } @else if (vendorReputationApplicable() === null && !loadingIntake()) {
+                    <div class="inherent-summary-section vendor-reputation-summary">
+                      <div class="inherent-summary-title"><p>VENDOR REPUTATION</p></div>
+                      <div class="inherent-risk-result"><strong>Vendor reputation applicability could not be determined.</strong></div>
+                    </div>
+                  }
                 </section>
 
                 <div class="inherent-insights-grid" id="risk-drivers">
@@ -288,6 +310,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
             <div class="tab-content checklist-content">
               <div class="checklist-intro"><div><p class="section-kicker">DOCUMENT READINESS</p><h2>Assessment checklist</h2><p class="muted">Upload missing supporting documents before the assessment report can be opened.</p></div></div>
               @if (checklistError()) { <div class="detail-inline-error">{{ checklistError() }} <button type="button" (click)="loadChecklist()">Try again</button></div> }
+              @if (checklistNotice()) { <div class="detail-inline-loading">{{ checklistNotice() }}</div> }
               @if (checklistSuccess()) { <div class="checklist-success">{{ checklistSuccess() }}</div> }
               @if (loadingChecklist()) { <div class="detail-inline-loading"><span class="detail-loader"></span> Loading document checklist…</div> }
               @if (checklist(); as currentChecklist) {
@@ -342,15 +365,22 @@ type InherentRiskPollingResult = AssessmentDetails | null;
     </main>
   `
 })
-export class SarDetailComponent implements OnInit {
+export class SarDetailComponent implements OnDestroy, OnInit {
   private readonly api = inject(SarApiService);
+  private readonly auth = inject(EntraAuthService);
   private readonly route = inject(ActivatedRoute);
-  private readonly textSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly destroy$ = new Subject<void>();
+  private readonly textSaveTimers = new Map<string, number>();
+  private vendorReputationPollingSubscription: Subscription | null = null;
   readonly tabs = ['Intake Overview', 'Inherent Risk', 'Checklist', 'Assessment Report'];
   readonly activeTab = signal('Intake Overview');
   readonly details = signal<AssessmentDetails | null>(null);
   readonly intake = signal<IntakeOverview | null>(null);
   readonly inherentRisk = signal<InherentRiskResponse | null>(null);
+  readonly vendorReputationView = signal<VendorReputationView | null>(null);
+  readonly vendorReputationCurrent = signal<VendorReputationCurrentStatus | null>(null);
+  readonly loadingVendorReputationSummary = signal(false);
+  readonly vendorReputationSummaryError = signal('');
   readonly editingQuestionId = signal<string | null>(null);
   readonly savingQuestionId = signal<string | null>(null);
   readonly questionUpdateError = signal('');
@@ -376,19 +406,60 @@ export class SarDetailComponent implements OnInit {
   readonly checklistDrafts = signal<Record<string, ChecklistItemDraft>>({});
   readonly checklistVerdicts: ChecklistVerdict[] = ['Required', 'Recommended', 'N/A'];
   readonly checklistError = signal('');
+  readonly checklistNotice = signal('');
   readonly checklistSuccess = signal('');
   readonly missingChecklistItems = computed(() => (this.checklist()?.items || []).filter(item => this.isChecklistItemMissing(item)));
   readonly hasUnsavedChecklistChanges = computed(() => (this.checklist()?.items || []).some(item => this.isChecklistItemDirty(item)));
-  readonly canCalculateInherentRisk = computed(() => !this.calculatingRisk() && this.currentWorkflowState() === 'INTAKE_SAVED');
-  readonly canEditChecklist = computed(() => this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
+  readonly canWriteAssessment = computed(() => {
+    if (!this.auth.isEnabled()) return true;
+    const details = this.details();
+    return !this.auth.isAdmin()
+      && !!this.auth.userId()
+      && this.auth.userId() === details?.owner?.userId;
+  });
+  readonly showReadOnlyAccess = computed(() => this.auth.isEnabled() && !this.canWriteAssessment());
+  readonly canCalculateInherentRisk = computed(() => this.canWriteAssessment() && !this.calculatingRisk() && this.currentWorkflowState() === 'INTAKE_SAVED');
+  readonly canEditChecklist = computed(() => this.canWriteAssessment() && this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
   readonly isChecklistValidationQueued = computed(() => this.currentWorkflowState() === 'CHECKLIST_VALIDATION_QUEUED');
   readonly isReportGenerationInProgress = computed(() => this.currentWorkflowState() === 'REPORT_GENERATION_IN_PROGRESS');
   readonly isChecklistReadOnly = computed(() => this.currentWorkflowState() === 'COMPLETED' || this.currentWorkflowState() === 'COMPLETED_WITH_LIMITATIONS');
-  readonly canOpenReport = computed(() => !!this.details()?.report?.reportId);
+  readonly canOpenReport = computed(() => !!this.details()?.report?.reportId && this.details()?.report?.status === 'available');
+  readonly vendorReputationApplicable = computed<boolean | null>(() => {
+    const overview = this.intake();
+    if (!overview) return null;
+    const questions = [...overview.sections.flatMap(section => section.questions), ...overview.triage];
+    const hostingQuestion = questions.find(question => question.questionCode === 'hosting_solution');
+    if (!hostingQuestion?.selectedOptionId) return null;
+    const selectedOption = hostingQuestion.options.find(option => option.optionId === hostingQuestion.selectedOptionId);
+    if (!selectedOption) return null;
+    return selectedOption.optionCode === 'saas';
+  });
   readonly assessmentId = signal(''); readonly loadingDetails = signal(false); readonly loadingIntake = signal(false); readonly loadingInherentRisk = signal(false); readonly error = signal(''); readonly intakeError = signal(''); readonly inherentRiskError = signal('');
   readonly displaySections = computed<IntakeOverviewSection[]>(() => { const overview = this.intake(); if (!overview) return []; const order = ['general', 'solution', 'hosting_data', 'operations', 'security_access', 'findings']; const sections = overview.sections.filter((section: IntakeOverviewSection) => section.questions.length > 0).slice().sort((first: IntakeOverviewSection, second: IntakeOverviewSection) => (order.indexOf(first.code) === -1 ? order.length : order.indexOf(first.code)) - (order.indexOf(second.code) === -1 ? order.length : order.indexOf(second.code))); if (overview.triage?.length) sections.push({ code: 'triage', title: 'SAR Triage', questions: overview.triage }); return sections; });
-  ngOnInit(): void { this.assessmentId.set(this.route.snapshot.paramMap.get('id') || ''); this.loadDetails(); this.loadIntakeOverview(); this.loadInherentRisk(); this.loadChecklist(); }
-  selectTab(tab: string): void { if (tab === 'Assessment Report' && !this.canOpenReport()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; } this.activeTab.set(tab); if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview(); if (tab === 'Checklist') this.loadChecklist(); }
+  ngOnInit(): void { this.assessmentId.set(this.route.snapshot.paramMap.get('id') || ''); this.loadDetails(); this.loadIntakeOverview(); this.loadInherentRisk(); }
+  ngOnDestroy(): void {
+    this.vendorReputationPollingSubscription?.unsubscribe();
+    this.vendorReputationPollingSubscription = null;
+    this.destroy$.next();
+    this.destroy$.complete();
+    this.textSaveTimers.forEach(timerId => window.clearTimeout(timerId));
+    this.textSaveTimers.clear();
+  }
+  selectTab(tab: string): void {
+    if (tab === 'Assessment Report' && !this.canOpenReport()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; }
+    this.activeTab.set(tab);
+    if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview();
+    if (tab === 'Checklist') {
+      if (this.details()?.documentChecklist) {
+        this.checklistNotice.set('');
+        this.loadChecklist();
+      } else {
+        this.checklist.set(null);
+        this.checklistError.set('');
+        this.checklistNotice.set('The document checklist is not available yet.');
+      }
+    }
+  }
   toggleEditMode(): void { this.editMode.update(value => !value); }
   copySarId(): void {
     const sarId = this.details()?.sarReference;
@@ -398,8 +469,108 @@ export class SarDetailComponent implements OnInit {
       window.setTimeout(() => this.sarIdCopied.set(false), 1600);
     });
   }
-  loadDetails(): void { const id = this.assessmentId(); if (!id) { this.error.set('No assessment identifier was supplied in the page address.'); return; } this.loadingDetails.set(true); this.error.set(''); this.api.getAssessmentDetails(id).pipe(finalize(() => this.loadingDetails.set(false))).subscribe({ next: (details: AssessmentDetails) => this.details.set(details), error: () => this.error.set('Check that the assessment exists and that the backend is running on http://127.0.0.1:8000.') }); }
-  loadIntakeOverview(): void { const id = this.assessmentId(); if (!id) return; this.loadingIntake.set(true); this.intakeError.set(''); this.api.getIntakeOverview(id).pipe(finalize(() => this.loadingIntake.set(false))).subscribe({ next: (overview: IntakeOverview) => this.intake.set(overview), error: () => this.intakeError.set('Submitted intake responses could not be loaded.') }); }
+  loadDetails(): void {
+    const id = this.assessmentId();
+    if (!id) { this.error.set('No assessment identifier was supplied in the page address.'); return; }
+    this.loadingDetails.set(true);
+    this.error.set('');
+    this.api.getAssessmentDetails(id).pipe(finalize(() => this.loadingDetails.set(false))).subscribe({
+      next: (details: AssessmentDetails) => {
+        this.details.set(details);
+        if (details.documentChecklist) {
+          this.checklistNotice.set('');
+          this.loadChecklist();
+        } else {
+          this.checklist.set(null);
+          this.checklistError.set('');
+          this.checklistNotice.set('The document checklist is not available yet.');
+        }
+      },
+      error: () => this.error.set('Check that the assessment exists and that the backend is running on http://127.0.0.1:8000.')
+    });
+  }
+  loadIntakeOverview(): void { const id = this.assessmentId(); if (!id) return; this.loadingIntake.set(true); this.intakeError.set(''); this.api.getIntakeOverview(id).pipe(finalize(() => this.loadingIntake.set(false))).subscribe({ next: (overview: IntakeOverview) => { this.intake.set(overview); this.loadVendorReputationSummary(); }, error: () => this.intakeError.set('Submitted intake responses could not be loaded.') }); }
+  loadVendorReputationSummary(): void {
+    this.vendorReputationPollingSubscription?.unsubscribe();
+    this.vendorReputationPollingSubscription = null;
+    if (this.vendorReputationApplicable() !== true) {
+      this.loadingVendorReputationSummary.set(false);
+      return;
+    }
+    const assessmentId = this.assessmentId();
+    if (!assessmentId) return;
+    this.loadingVendorReputationSummary.set(true);
+    this.vendorReputationSummaryError.set('');
+    this.vendorReputationCurrent.set(null);
+    this.vendorReputationView.set(null);
+    this.api.getVendorReputationCurrent(assessmentId).pipe(takeUntil(this.destroy$)).subscribe({
+      next: current => {
+        this.vendorReputationCurrent.set(current);
+        if (this.isVendorReputationPollingStatus(current.status)) {
+          this.pollVendorReputationSummary(assessmentId);
+          return;
+        }
+        if (this.isVendorReputationReadableStatus(current.status) && current.job_id) {
+          this.loadVendorReputationView(current.job_id);
+          return;
+        }
+        this.loadingVendorReputationSummary.set(false);
+        if ((current.status === 'failed' || current.status === 'cancelled') && current.error_summary) {
+          this.vendorReputationSummaryError.set(current.error_summary);
+        }
+      },
+      error: () => {
+        this.loadingVendorReputationSummary.set(false);
+        this.vendorReputationSummaryError.set('Vendor reputation summary could not be loaded.');
+      }
+    });
+  }
+  private pollVendorReputationSummary(assessmentId: string): void {
+    this.vendorReputationPollingSubscription = timer(2000, 2000).pipe(
+      switchMap(() => this.api.getVendorReputationCurrent(assessmentId)),
+      tap(current => this.vendorReputationCurrent.set(current)),
+      filter(current => !this.isVendorReputationPollingStatus(current.status)),
+      take(1),
+      takeUntil(timer(60000)),
+      takeUntil(this.destroy$),
+      defaultIfEmpty(null)
+    ).subscribe({
+      next: current => {
+        if (!current) {
+          this.loadingVendorReputationSummary.set(false);
+          return;
+        }
+        if (this.isVendorReputationReadableStatus(current.status) && current.job_id) {
+          this.loadVendorReputationView(current.job_id);
+          return;
+        }
+        this.loadingVendorReputationSummary.set(false);
+        if ((current.status === 'failed' || current.status === 'cancelled') && current.error_summary) {
+          this.vendorReputationSummaryError.set(current.error_summary);
+        }
+      },
+      error: () => {
+        this.loadingVendorReputationSummary.set(false);
+        this.vendorReputationSummaryError.set('Vendor reputation summary could not be loaded.');
+      },
+      complete: () => this.vendorReputationPollingSubscription = null
+    });
+  }
+  private loadVendorReputationView(jobId: string): void {
+    this.api.getVendorReputationView(jobId).pipe(
+      takeUntil(this.destroy$),
+      finalize(() => this.loadingVendorReputationSummary.set(false))
+    ).subscribe({
+      next: view => this.vendorReputationView.set(view),
+      error: () => this.vendorReputationSummaryError.set('Vendor reputation summary could not be loaded.')
+    });
+  }
+  private isVendorReputationPollingStatus(status: string): boolean {
+    return ['requested', 'queued', 'running', 'retry', 'review_submitted'].includes(status);
+  }
+  private isVendorReputationReadableStatus(status: string): boolean {
+    return ['completed', 'completed_with_limitations', 'awaiting_hitl_review'].includes(status);
+  }
   loadInherentRisk(): void { const id = this.assessmentId(); if (!id) return; this.loadingInherentRisk.set(true); this.inherentRiskError.set(''); this.api.getInherentRisk(id).pipe(finalize(() => this.loadingInherentRisk.set(false))).subscribe({ next: (risk: InherentRiskResponse) => this.inherentRisk.set(risk), error: () => this.inherentRiskError.set('Inherent risk analysis could not be loaded.') }); }
   loadReportPreview(): void { const id = this.assessmentId(); if (!id) return; this.loadingReportPreview.set(true); this.reportPreviewError.set(''); this.api.getReportPreview(id).pipe(finalize(() => this.loadingReportPreview.set(false))).subscribe({ next: report => this.reportPreview.set(report), error: () => this.reportPreviewError.set('The report preview could not be loaded.') }); }
   loadChecklist(): void {
@@ -422,6 +593,7 @@ export class SarDetailComponent implements OnInit {
     });
   }
   uploadChecklistDocument(item: DocumentChecklistItem, event: Event): void {
+    if (!this.canWriteAssessment()) return;
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
@@ -445,6 +617,7 @@ export class SarDetailComponent implements OnInit {
     });
   }
   deleteChecklistDocument(document: AssessmentDocument): void {
+    if (!this.canWriteAssessment()) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId || !this.canEditChecklist() || !window.confirm(`Delete ${document.original_filename}?`)) return;
     this.deletingDocumentId.set(document.document_id);
@@ -515,6 +688,7 @@ export class SarDetailComponent implements OnInit {
     }, 700));
   }
   calculateInherentRisk(): void {
+    if (!this.canWriteAssessment()) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId || !this.canCalculateInherentRisk()) return;
     const previousRiskRunId = this.details()?.risk?.latestRunId ?? null;
@@ -559,6 +733,7 @@ export class SarDetailComponent implements OnInit {
     return draft.selectedVerdict === item.baseVerdict || !!draft.reason.trim();
   }
   saveChecklistItemReview(item: DocumentChecklistItem): void {
+    if (!this.canWriteAssessment()) return;
     if (!this.canSaveChecklistItem(item)) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId) return;
@@ -597,6 +772,7 @@ export class SarDetailComponent implements OnInit {
       && this.missingChecklistItems().length === 0;
   }
   submitChecklistReview(): void {
+    if (!this.canWriteAssessment()) return;
     const assessmentId = this.assessmentId();
     const checklist = this.checklist();
     if (!assessmentId || !checklist) return;
@@ -609,6 +785,8 @@ export class SarDetailComponent implements OnInit {
     this.checklistItemError.set(null);
     this.checklistError.set('');
     this.checklistSuccess.set('');
+    this.reportPreview.set(null);
+    this.reportPreviewError.set('');
 
     this.api.submitDocumentChecklistReview(assessmentId, {
       checklistRunId: checklist.runId,
@@ -618,7 +796,14 @@ export class SarDetailComponent implements OnInit {
       finalize(() => this.submittingChecklistReview.set(false))
     ).subscribe({
       next: outcome => this.handleChecklistSubmissionOutcome(outcome, submittedWorkflowVersion),
-      error: () => this.checklistError.set('The checklist review could not be submitted. Refresh the page and try again.')
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 409) {
+          this.loadDetails();
+          this.checklistError.set('This assessment changed before the checklist could be submitted. The latest checklist has been reloaded. Review it and submit again.');
+          return;
+        }
+        this.checklistError.set('The checklist review could not be submitted. Refresh the page and try again.');
+      }
     });
   }
   saveAnswer(question: IntakeOverviewQuestion): void {
@@ -627,7 +812,18 @@ export class SarDetailComponent implements OnInit {
     this.savingQuestionId.set(question.questionId); this.questionUpdateError.set('');
     this.api.updateQuestionResponse(assessmentId, question.questionId, { selectedOptionId: question.options?.length ? draft.selectedOptionId : null, answerValue: question.options?.length ? null : (draft.answerValue.trim() || null), reason: 'Updated from Intake Overview', expectedWorkflowVersion: workflowVersion }).pipe(finalize(() => this.savingQuestionId.set(null))).subscribe({
       next: (response: IntakeQuestionUpdateResponse) => { this.applyUpdatedAnswer(response); this.editingQuestionId.set(null); this.questionUpdateSuccess.set(question.questionId); this.loadDetails(); },
-      error: () => this.questionUpdateError.set('The answer could not be saved. Refresh the page and try again.')
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 409) {
+          this.textSaveTimers.forEach(timerId => window.clearTimeout(timerId));
+          this.textSaveTimers.clear();
+          this.questionDrafts.set({});
+          this.loadDetails();
+          this.loadIntakeOverview();
+          this.questionUpdateError.set('This assessment changed while you were editing it. The latest responses have been reloaded. Review the current value and try again.');
+          return;
+        }
+        this.questionUpdateError.set('The answer could not be saved. Refresh the page and try again.');
+      }
     });
   }
   private applyUpdatedAnswer(response: IntakeQuestionUpdateResponse): void {
@@ -707,16 +903,19 @@ export class SarDetailComponent implements OnInit {
         this.details.set(details);
         if (details.workflow?.currentState === 'CHECKLIST_VALIDATION_QUEUED') {
           this.checklistSuccess.set('Checklist validation is in progress.');
+        } else if (details.workflow?.currentState === 'REPORT_GENERATION_IN_PROGRESS') {
+          this.checklistSuccess.set('Checklist accepted. Report generation is in progress.');
         }
       }),
       takeUntil(timer(60000)),
+      takeUntil(this.destroy$),
       filter(details => {
         const state = details.workflow?.currentState;
         const version = details.workflow?.workflowVersion;
-        return state === 'REPORT_GENERATION_IN_PROGRESS'
-          || state === 'COMPLETED'
-          || state === 'COMPLETED_WITH_LIMITATIONS'
+        const reportAvailable = !!details.report?.reportId && details.report.status === 'available';
+        return ((state === 'COMPLETED' || state === 'COMPLETED_WITH_LIMITATIONS') && reportAvailable)
           || state === 'FAILED'
+          || state === 'CANCELLED'
           || (state === 'AWAITING_CHECKLIST_REVIEW' && version !== null && version !== undefined && version > submittedWorkflowVersion);
       }),
       take(1),
@@ -729,13 +928,8 @@ export class SarDetailComponent implements OnInit {
       return;
     }
     const state = details.workflow?.currentState;
-    if (state === 'REPORT_GENERATION_IN_PROGRESS') {
-      this.loadDetails();
-      this.checklistSuccess.set('Checklist accepted. Report generation is in progress.');
-      return;
-    }
     if (state === 'COMPLETED' || state === 'COMPLETED_WITH_LIMITATIONS') {
-      this.loadDetails();
+      this.loadChecklist();
       this.checklistSuccess.set('Checklist review completed successfully.');
       return;
     }
@@ -749,14 +943,16 @@ export class SarDetailComponent implements OnInit {
       this.checklistError.set(details.workflow?.errorSummary || 'Checklist validation failed.');
       return;
     }
+    if (state === 'CANCELLED') {
+      this.checklistError.set(details.workflow?.errorSummary || 'Checklist review processing was cancelled.');
+      return;
+    }
     this.checklistSuccess.set('Checklist review was accepted and is still processing.');
   }
   readableStatus(value: string | null | undefined): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, item => item.toUpperCase()) : 'Pending'; }
+  displayInherentRiskLevel(value: string | null | undefined): string { return value === 'not_assessed' ? 'N/A' : this.readableStatus(value); }
   statusClass(value: string | null | undefined): string { return (value || 'pending').toLowerCase().replaceAll('_', '-'); }
   riskClass(value: string | null | undefined): string { return 'risk-' + (value || 'unknown').toLowerCase().replaceAll('_', '-'); }
-  vendorRiskLevel(status: string | null | undefined): string { return status === 'completed' ? 'medium' : status === 'completed_with_limitations' ? 'medium' : 'unknown'; }
-  vendorRiskLabel(status: string | null | undefined): string { return status === 'completed' ? 'Medium Risk Vendor' : status === 'completed_with_limitations' ? 'Vendor Review Required' : 'Vendor Analysis Pending'; }
-  vendorReputationText(status: string | null | undefined): string { return status === 'completed' ? 'Aggregated across live web search signals.' : status === 'completed_with_limitations' ? 'Analysis completed with limitations that require review.' : 'Vendor reputation analysis is not yet available.'; }
 }
 
 

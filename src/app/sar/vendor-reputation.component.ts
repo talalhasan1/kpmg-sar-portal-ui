@@ -1,16 +1,18 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { finalize, forkJoin } from 'rxjs';
+import { Subscription, Subject, defaultIfEmpty, filter, finalize, forkJoin, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
 import {
+  AssessmentDetails,
   VendorReputationEvidenceItem,
   VendorReputationLiveEvidence,
   VendorReputationLiveEvidenceItem,
   VendorReputationRow,
   VendorReputationView
 } from '../api/api.models';
+import { EntraAuthService } from '../auth/entra-auth.service';
 
 interface DisplayEvidence {
   id: string;
@@ -66,7 +68,7 @@ interface DisplayEvidence {
             <div class="vendor-risk-title">
               <span [class]="'vendor-risk-badge risk-' + assessment.riskBand">{{ readable(assessment.riskBand) }}</span>
               <h2>{{ readable(assessment.riskBand) }} risk vendor</h2>
-              <button type="button" class="vendor-rerun-button" (click)="rerunReputation()" [disabled]="rerunning()"><span aria-hidden="true">↻</span>{{ rerunning() ? 'Re-running reputation check…' : 'Re-run reputation check' }}</button>
+              <button type="button" class="vendor-rerun-button" (click)="rerunReputation()" [disabled]="!canWriteAssessment() || rerunning()"><span aria-hidden="true">↻</span>{{ rerunning() ? 'Re-running reputation check…' : 'Re-run reputation check' }}</button>
             </div>
             <p>{{ assessment.riskRationale }}</p>
           </section>
@@ -81,7 +83,7 @@ interface DisplayEvidence {
             <h2>Assessment pending</h2>
             <span>The latest check has not produced an overall reputation assessment yet.</span>
             <div class="vendor-summary-actions">
-              <button type="button" class="vendor-rerun-button" (click)="rerunReputation()" [disabled]="rerunning()"><span aria-hidden="true">↻</span>{{ rerunning() ? 'Re-running reputation check…' : 'Re-run reputation check' }}</button>
+              <button type="button" class="vendor-rerun-button" (click)="rerunReputation()" [disabled]="!canWriteAssessment() || rerunning()"><span aria-hidden="true">↻</span>{{ rerunning() ? 'Re-running reputation check…' : 'Re-run reputation check' }}</button>
             </div>
           </section>
         }
@@ -130,7 +132,7 @@ interface DisplayEvidence {
         <section class="vendor-hitl-card" id="hitl-review">
           <header>
             <div><p>HUMAN-IN-THE-LOOP REVIEW</p><h2><span aria-hidden="true">⌘</span> Vendor Trust Center & certifications</h2></div>
-            <div class="vendor-hitl-heading-actions"><span>{{ readable(data.hitl_review?.review_status || 'awaiting_review') }}</span><button type="button" class="vendor-primary-button" (click)="submitHitlReview()" [disabled]="submittingReview()"><span aria-hidden="true">✓</span>{{ submittingReview() ? 'Saving…' : 'Save review' }}</button></div>
+            <div class="vendor-hitl-heading-actions"><span>{{ readable(data.hitl_review?.review_status || 'awaiting_review') }}</span><button type="button" class="vendor-primary-button" (click)="submitHitlReview()" [disabled]="!canWriteAssessment() || submittingReview()"><span aria-hidden="true">✓</span>{{ submittingReview() ? 'Saving…' : 'Save review' }}</button></div>
           </header>
           @if (hasMissingEvidence()) {
             <div class="vendor-missing-evidence" role="alert">
@@ -143,19 +145,19 @@ interface DisplayEvidence {
           <div class="vendor-hitl-form">
             <label class="vendor-trust-url">
               <span>Trust Center URL</span>
-              <div><input type="url" [value]="trustCenterUrl()" placeholder="https://trust.vendor.com" (input)="trustCenterUrl.set($any($event.target).value)" /><button type="button" (click)="verifyTrustCenter()" [disabled]="verifyingTrustCenter() || !trustCenterUrl().trim()"><span aria-hidden="true">◎</span>{{ verifyingTrustCenter() ? 'Verifying…' : 'Verify' }}</button></div>
+              <div><input type="url" [value]="trustCenterUrl()" placeholder="https://trust.vendor.com" [disabled]="!canWriteAssessment()" (input)="trustCenterUrl.set($any($event.target).value)" /><button type="button" (click)="verifyTrustCenter()" [disabled]="!canWriteAssessment() || verifyingTrustCenter() || !trustCenterUrl().trim()"><span aria-hidden="true">◎</span>{{ verifyingTrustCenter() ? 'Verifying…' : 'Verify' }}</button></div>
               <small>Verify the vendor-supplied Trust Center before submitting.</small>
             </label>
             <label [class]="'vendor-review-field status-' + statusClass(soc2Status())">
               <span>SOC 2 Report Availability <i>(AI-detected)</i></span>
-              <select [class]="'status-' + statusClass(soc2Status())" [value]="soc2Status()" (change)="soc2Status.set($any($event.target).value)">
+              <select [class]="'status-' + statusClass(soc2Status())" [value]="soc2Status()" [disabled]="!canWriteAssessment()" (change)="soc2Status.set($any($event.target).value)">
                 @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
               <small>Source: AI explainability<br />{{ data.hitl_review?.soc2_auto_evidence_text || 'No AI evidence available.' }}</small>
             </label>
             <label [class]="'vendor-review-field status-' + statusClass(iso27001Status())">
               <span>ISO 27001 Certification <i>(AI-detected)</i></span>
-              <select [class]="'status-' + statusClass(iso27001Status())" [value]="iso27001Status()" (change)="iso27001Status.set($any($event.target).value)">
+              <select [class]="'status-' + statusClass(iso27001Status())" [value]="iso27001Status()" [disabled]="!canWriteAssessment()" (change)="iso27001Status.set($any($event.target).value)">
                 @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
               <small>Source: AI explainability<br />{{ data.hitl_review?.iso27001_auto_evidence_text || 'No AI evidence available.' }}</small>
@@ -164,21 +166,27 @@ interface DisplayEvidence {
           <label class="vendor-remarks">
             <span>Reviewer remarks <i>(optional)</i></span>
             <small>Add context, concerns, or vendor facts. This is included when the reputation check is re-run.</small>
-            <textarea rows="4" [value]="reviewerRemarks()" placeholder="Add reviewer context, concerns, or known vendor facts…" (input)="reviewerRemarks.set($any($event.target).value)"></textarea>
+            <textarea rows="4" [value]="reviewerRemarks()" placeholder="Add reviewer context, concerns, or known vendor facts…" [disabled]="!canWriteAssessment()" (input)="reviewerRemarks.set($any($event.target).value)"></textarea>
           </label>
         </section>
       }
     </main>
   `
 })
-export class VendorReputationComponent implements OnInit {
+export class VendorReputationComponent implements OnDestroy, OnInit {
   private readonly api = inject(SarApiService);
+  private readonly auth = inject(EntraAuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly destroy$ = new Subject<void>();
+  private pollingSubscription: Subscription | null = null;
+  private isDestroyed = false;
 
   readonly assessmentId = signal('');
+  readonly assessmentDetails = signal<AssessmentDetails | null>(null);
   readonly jobId = signal('');
   readonly report = signal<VendorReputationView | null>(null);
   readonly liveEvidence = signal<VendorReputationLiveEvidence | null>(null);
+  readonly currentStatus = signal<string | null>(null);
   readonly loading = signal(false);
   readonly error = signal('');
   readonly trustCenterUrl = signal('');
@@ -210,10 +218,31 @@ export class VendorReputationComponent implements OnInit {
     return Array.from(groups, ([name, groupItems]) => ({ name: this.readable(name), items: groupItems }));
   });
   readonly evidenceCount = computed(() => this.evidenceGroups().reduce((total, group) => total + group.items.length, 0));
+  readonly canWriteAssessment = computed(() => {
+    if (!this.auth.isEnabled()) return true;
+    const details = this.assessmentDetails();
+    return !this.auth.isAdmin()
+      && !!this.auth.userId()
+      && this.auth.userId() === details?.owner?.userId;
+  });
 
   ngOnInit(): void {
     this.assessmentId.set(this.route.snapshot.paramMap.get('id') || '');
+    const assessmentId = this.assessmentId();
+    if (assessmentId) {
+      this.api.getAssessmentDetails(assessmentId).pipe(takeUntil(this.destroy$)).subscribe({
+        next: details => this.assessmentDetails.set(details)
+      });
+    }
     this.loadReport();
+  }
+
+  ngOnDestroy(): void {
+    this.isDestroyed = true;
+    this.pollingSubscription?.unsubscribe();
+    this.pollingSubscription = null;
+    this.destroy$.next();
+    this.destroy$.complete();
   }
 
   jumpToHitl(): void { document.getElementById('hitl-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
@@ -229,30 +258,55 @@ export class VendorReputationComponent implements OnInit {
     this.report.set(null);
     this.liveEvidence.set(null);
     this.jobId.set('');
-    this.api.getVendorReputationCurrent(assessmentId).subscribe({
-      next: current => {
-        if (!current.job_id) {
-          this.loading.set(false);
-          this.error.set(current.error_summary || 'A vendor reputation report has not been started for this assessment.');
-          return;
-        }
-        this.jobId.set(current.job_id);
-        forkJoin({
-          report: this.api.getVendorReputationView(current.job_id),
-          evidence: this.api.getVendorReputationLiveEvidence(current.job_id)
-        }).pipe(finalize(() => this.loading.set(false))).subscribe({
-          next: data => {
-            this.report.set(data.report);
-            this.liveEvidence.set(data.evidence);
-            this.populateReview(data.report);
-          },
-          error: () => this.error.set('Vendor reputation report data could not be loaded. Please try again.')
-        });
-      },
+    this.currentStatus.set(null);
+    this.pollingSubscription?.unsubscribe();
+    this.pollingSubscription = null;
+    this.api.getVendorReputationCurrent(assessmentId).pipe(takeUntil(this.destroy$)).subscribe({
+      next: current => this.handleCurrentStatus(current, true),
       error: () => {
         this.loading.set(false);
         this.error.set('Vendor reputation status could not be loaded. Please try again.');
       }
+    });
+  }
+
+  pollVendorReputation(): void {
+    const assessmentId = this.assessmentId();
+    if (!assessmentId || this.isDestroyed) return;
+    this.pollingSubscription?.unsubscribe();
+    this.pollingSubscription = null;
+    this.loading.set(true);
+    this.error.set('');
+    this.report.set(null);
+    this.liveEvidence.set(null);
+    let timedOut = false;
+    this.pollingSubscription = timer(2000, 2000).pipe(
+      switchMap(() => this.api.getVendorReputationCurrent(assessmentId)),
+      tap(current => {
+        this.currentStatus.set(current.status);
+        if (current.job_id) this.jobId.set(current.job_id);
+      }),
+      filter(current => this.isTerminalStatus(current.status)),
+      take(1),
+      takeUntil(timer(60000).pipe(tap(() => timedOut = true))),
+      takeUntil(this.destroy$),
+      defaultIfEmpty(null)
+    ).subscribe({
+      next: current => {
+        if (this.isDestroyed) return;
+        if (!current) {
+          this.loading.set(false);
+          if (timedOut) this.actionSuccess.set('Vendor reputation processing is still underway.');
+          return;
+        }
+        this.handleCurrentStatus(current, false);
+      },
+      error: () => {
+        if (this.isDestroyed) return;
+        this.loading.set(false);
+        this.error.set('Vendor reputation status could not be loaded. Please try again.');
+      },
+      complete: () => this.pollingSubscription = null
     });
   }
 
@@ -265,6 +319,7 @@ export class VendorReputationComponent implements OnInit {
   }
 
   verifyTrustCenter(): void {
+    if (!this.canWriteAssessment()) return;
     const jobId = this.jobId();
     const trustCenterUrl = this.trustCenterUrl().trim();
     if (!jobId || !trustCenterUrl) return;
@@ -273,12 +328,16 @@ export class VendorReputationComponent implements OnInit {
     this.api.verifyVendorTrustCenter(jobId, trustCenterUrl)
       .pipe(finalize(() => this.verifyingTrustCenter.set(false)))
       .subscribe({
-        next: () => this.actionSuccess.set('Trust Center verification has started. Refresh this report shortly to review the updated evidence.'),
+        next: () => {
+          this.actionSuccess.set('Trust Center verification has started.');
+          this.pollVendorReputation();
+        },
         error: () => this.actionError.set('The Trust Center URL could not be verified. Check the URL and try again.')
       });
   }
 
   submitHitlReview(): void {
+    if (!this.canWriteAssessment()) return;
     const jobId = this.jobId();
     if (!jobId) return;
     this.resetActionMessage();
@@ -289,14 +348,15 @@ export class VendorReputationComponent implements OnInit {
       reviewer_remarks: this.reviewerRemarks().trim() || null
     }).pipe(finalize(() => this.submittingReview.set(false))).subscribe({
       next: () => {
-        this.actionSuccess.set('Reviewer decisions and remarks were saved.');
-        this.loadReport();
+        this.actionSuccess.set('Reviewer decisions and remarks were saved. Updated results are processing.');
+        this.pollVendorReputation();
       },
       error: () => this.actionError.set('The review could not be saved. Please try again.')
     });
   }
 
   rerunReputation(): void {
+    if (!this.canWriteAssessment()) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId) return;
     this.resetActionMessage();
@@ -304,7 +364,10 @@ export class VendorReputationComponent implements OnInit {
     this.api.runVendorReputation(assessmentId)
       .pipe(finalize(() => this.rerunning.set(false)))
       .subscribe({
-        next: () => this.actionSuccess.set('A new vendor reputation check has been requested. The report will refresh when the new run is available.'),
+        next: () => {
+          this.actionSuccess.set('A new vendor reputation check has been requested. Processing results now.');
+          this.pollVendorReputation();
+        },
         error: () => this.actionError.set('The vendor reputation check could not be started. Please try again.')
       });
   }
@@ -315,6 +378,50 @@ export class VendorReputationComponent implements OnInit {
     this.soc2Status.set(review?.soc2_reviewer_status || review?.soc2_auto_status || 'Unknown');
     this.iso27001Status.set(review?.iso27001_reviewer_status || review?.iso27001_auto_status || 'Unknown');
     this.reviewerRemarks.set(review?.reviewer_remarks || '');
+  }
+
+  private handleCurrentStatus(current: { status: string; job_id?: string | null; error_summary?: string | null }, startPolling: boolean): void {
+    this.currentStatus.set(current.status);
+    if (current.job_id) this.jobId.set(current.job_id);
+    if (this.isPollingStatus(current.status)) {
+      this.loading.set(true);
+      if (startPolling) this.pollVendorReputation();
+      return;
+    }
+    if (this.isTerminalStatus(current.status) && current.job_id) {
+      this.loadJobData(current.job_id);
+      return;
+    }
+    this.loading.set(false);
+    if (current.status === 'failed' || current.status === 'cancelled' || current.error_summary) {
+      this.error.set(current.error_summary || 'Vendor reputation processing did not complete.');
+    } else {
+      this.error.set('A vendor reputation report has not been started for this assessment.');
+    }
+  }
+
+  private loadJobData(jobId: string): void {
+    this.jobId.set(jobId);
+    this.loading.set(true);
+    forkJoin({
+      report: this.api.getVendorReputationView(jobId),
+      evidence: this.api.getVendorReputationLiveEvidence(jobId)
+    }).pipe(takeUntil(this.destroy$), finalize(() => this.loading.set(false))).subscribe({
+      next: data => {
+        this.report.set(data.report);
+        this.liveEvidence.set(data.evidence);
+        this.populateReview(data.report);
+      },
+      error: () => this.error.set('Vendor reputation report data could not be loaded. Please try again.')
+    });
+  }
+
+  private isPollingStatus(status: string): boolean {
+    return ['requested', 'queued', 'running', 'retry', 'review_submitted'].includes(status);
+  }
+
+  private isTerminalStatus(status: string): boolean {
+    return ['completed', 'completed_with_limitations', 'awaiting_hitl_review', 'failed', 'cancelled'].includes(status);
   }
 
   private resetActionMessage(): void {

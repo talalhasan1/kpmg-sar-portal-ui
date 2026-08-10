@@ -11,7 +11,7 @@ import { Router, RouterLink } from '@angular/router';
         <a routerLink="/workspace" class="back">← Workspace</a>
         <p class="eyebrow">NEW SECURITY ASSESSMENT REQUEST</p>
         <h1>Create a Security Assessment Request</h1>
-        <p class="muted">Choose whether to complete the questionnaire manually or begin with an existing Excel workbook.</p>
+        <p class="muted">Start a security assessment questionnaire.</p>
       </div>
     </section>
 
@@ -23,12 +23,17 @@ import { Router, RouterLink } from '@angular/router';
         <span class="entry-action">Open questionnaire <b>→</b></span>
       </button>
 
-      <button class="entry-card" type="button" (click)="openExcelUpload()">
+      <button class="entry-card" type="button" disabled aria-describedby="excel-upload-notice">
         <span class="entry-icon">▤</span>
         <span class="entry-title">Upload from Excel</span>
-        <span class="entry-copy">Select a completed SAR Q/A workbook to begin. Imported responses remain editable in the form.</span>
+        <span class="entry-copy">Importing completed SAR Q/A workbooks will be available in a future release.</span>
         <span class="entry-action">Choose workbook <b>→</b></span>
       </button>
+    </section>
+
+    <section class="entry-upload-notice" id="excel-upload-notice" role="status">
+      <strong>Excel upload is not yet supported.</strong>
+      <span>Please use the manual questionnaire for now. You can still download the sample workbook below.</span>
     </section>
 
     <section class="template-download entry-template-download">
@@ -41,14 +46,6 @@ export class AssessmentEntryComponent {
   constructor(private readonly router: Router) {}
 
   openManualForm(): void { this.router.navigateByUrl('/assessment/new/manual'); }
-
-  openExcelUpload(): void {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.xlsx,.xls,.csv';
-    input.onchange = () => { if (input.files?.length) this.router.navigateByUrl('/assessment/new/manual'); };
-    input.click();
-  }
 
   downloadTemplate(): void {
     const blob = new Blob(['Section,Question,Response\nTechnology,Technology name,\nTriage,Data classification,'], { type: 'text/csv' });
