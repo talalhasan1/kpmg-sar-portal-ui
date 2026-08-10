@@ -26,10 +26,11 @@ class FakeSarApiService {
   detailsCalls = 0;
   analysisCalls = 0;
   updateError: unknown = null;
+  analysisResponse = aiAnalysis();
 
   getAiAnalysis() {
     this.analysisCalls += 1;
-    return of(aiAnalysis());
+    return of(this.analysisResponse);
   }
   getAssessmentDetails() {
     this.detailsCalls += 1;
@@ -113,6 +114,27 @@ describe('AiAnalysisComponent ownership and workflow gating', () => {
     setDetails('REPORT_GENERATION_IN_PROGRESS', 'different-owner-oid');
 
     expect(component.canEdit()).toBeTrue();
+  });
+
+  it('selects the response option returned by selectedOptionId', () => {
+    api.analysisResponse = {
+      ...aiAnalysis(),
+      questions: [{
+        ...question(),
+        selectedOptionId: 'option-one-team',
+        answerValue: null,
+        options: [
+          { optionId: 'option-one-team', optionCode: 'one_team', optionLabel: 'One Team', riskWeight: 1, riskBand: 'low', riskSignal: null },
+          { optionId: 'option-firmwide', optionCode: 'firmwide', optionLabel: 'Firmwide', riskWeight: 5, riskBand: 'high', riskSignal: null }
+        ]
+      }]
+    };
+
+    component.loadAnalysis();
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(select.value).toBe('option-one-team');
   });
 
   it('does not submit AI changes when editing is not allowed', () => {
