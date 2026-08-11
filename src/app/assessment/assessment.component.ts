@@ -140,7 +140,7 @@ export class AssessmentComponent implements OnDestroy, OnInit {
     const selectedOptionId = this.controlFor(productionQuestion)?.value;
     const selectedOption = productionQuestion.options.find(option => option.optionId === selectedOptionId);
     const optionValue = (selectedOption?.optionCode || selectedOption?.optionLabel || '').trim().toLowerCase();
-    return optionValue === 'yes';
+    return /(^|[\s_-])new([\s_-]|$)/.test(optionValue);
   }
   sectionTitle(code: string | null): string { return code === 'hosting_data' ? 'Hosting & Data' : code === 'triage' ? 'SAR Triage' : this.formatName(code); }
   formatName(value: string | null): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Assessment'; }

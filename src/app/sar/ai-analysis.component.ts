@@ -92,7 +92,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
                     <select [value]="selectedOptionIdFor(question)" (change)="changeOption(question.questionId, $any($event.target).value || null)">
                       <option value="">Select a response</option>
                       @for (option of question.options; track option.optionId) {
-                        <option [value]="option.optionId">{{ option.optionLabel }}</option>
+                        <option [value]="option.optionId" [selected]="isSelectedOption(question, option.optionId)">{{ option.optionLabel }}</option>
                       }
                     </select>
                   } @else {
@@ -272,12 +272,17 @@ export class AiAnalysisComponent implements OnInit {
   readableRisk(value: string): string { return value.charAt(0).toUpperCase() + value.slice(1); }
   isCompletedRunStatus(status: string | null | undefined): boolean { return status === 'completed' || status === 'completed_with_limitations'; }
   selectedOptionIdFor(question: AiAnalysisQuestion): string {
-    const selectedOptionId = question.selectedOptionId;
-    return selectedOptionId && question.options.some(option => option.optionId === selectedOptionId) ? selectedOptionId : '';
+    const selectedOption = question.options.find(option => this.isSelectedOption(question, option.optionId));
+    return selectedOption?.optionId || '';
   }
 
   selectedOptionLabel(question: AiAnalysisQuestion): string {
-    return question.options.find(option => option.optionId === question.selectedOptionId)?.optionLabel || '';
+    return question.options.find(option => this.isSelectedOption(question, option.optionId))?.optionLabel || '';
+  }
+
+  isSelectedOption(question: AiAnalysisQuestion, optionId: string): boolean {
+    const selectedOptionId = this.normalizedOptionId(question.selectedOptionId);
+    return !!selectedOptionId && selectedOptionId === this.normalizedOptionId(optionId);
   }
 
   private replaceQuestion(questionId: string, change: Partial<AnalysisQuestion>): void { this.questions.update(items => items.map(item => item.questionId === questionId ? { ...item, ...change } : item)); }
@@ -311,7 +316,7 @@ export class AiAnalysisComponent implements OnInit {
   private applyAnalysis(response: AiAnalysisResponse): void {
     this.analysis.set(response);
     this.questions.set(response.questions.map(question => {
-      const selectedOption = question.options.find(option => option.optionId === question.selectedOptionId);
+      const selectedOption = question.options.find(option => this.isSelectedOption(question, option.optionId));
       return {
         ...question,
         localRiskBand: question.riskBand ?? selectedOption?.riskBand ?? null,
@@ -341,6 +346,7 @@ export class AiAnalysisComponent implements OnInit {
       })
     } : current);
   }
+  private normalizedOptionId(optionId: string | null | undefined): string { return (optionId || '').trim().toLowerCase(); }
   private pollForUpdatedAnalysis(previousAnalysisRunId: string | null) {
     return timer(0, 2000).pipe(
       switchMap(() => this.api.getAiAnalysis(this.assessmentId())),
