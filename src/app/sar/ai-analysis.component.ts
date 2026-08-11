@@ -161,8 +161,7 @@ export class AiAnalysisComponent implements OnInit {
     const editableState = state === 'AWAITING_CHECKLIST_REVIEW'
       || state === 'COMPLETED'
       || state === 'COMPLETED_WITH_LIMITATIONS';
-    return !this.auth.isAdmin()
-      && !!this.auth.userId()
+    return !!this.auth.userId()
       && this.auth.userId() === details?.owner?.userId
       && editableState;
   });

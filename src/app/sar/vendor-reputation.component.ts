@@ -221,8 +221,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   readonly canWriteAssessment = computed(() => {
     if (!this.auth.isEnabled()) return true;
     const details = this.assessmentDetails();
-    return !this.auth.isAdmin()
-      && !!this.auth.userId()
+    return !!this.auth.userId()
       && this.auth.userId() === details?.owner?.userId;
   });
 

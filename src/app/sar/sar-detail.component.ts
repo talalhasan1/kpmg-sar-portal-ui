@@ -414,8 +414,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly canWriteAssessment = computed(() => {
     if (!this.auth.isEnabled()) return true;
     const details = this.details();
-    return !this.auth.isAdmin()
-      && !!this.auth.userId()
+    return !!this.auth.userId()
       && this.auth.userId() === details?.owner?.userId;
   });
   readonly showReadOnlyAccess = computed(() => this.auth.isEnabled() && !this.canWriteAssessment());
