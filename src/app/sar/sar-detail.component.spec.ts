@@ -15,6 +15,8 @@ class FakeEntraAuthService {
   isAdmin = signal(false);
 
   isEnabled(): boolean { return this.enabled; }
+  canEditOwnedSar(): boolean { return true; }
+  canActOnOwnedSar(): boolean { return true; }
 }
 
 class FakeSarApiService {
@@ -268,6 +270,36 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect(fixture.nativeElement.querySelectorAll('textarea').length).toBeGreaterThan(0);
     expect(fixture.nativeElement.textContent).toContain('DRAFT INTAKE');
     expect(fixture.nativeElement.textContent).toContain('Editable draft');
+  });
+
+  it('selects the persisted option returned by the intake API', () => {
+    auth.enabled = true;
+    const overview = completeIntakeOverview();
+    const question = overview.sections[0].questions[0];
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(overview);
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector(`#answer-${question.questionId}`) as HTMLSelectElement;
+
+    expect(select.value).toBe(question.selectedOptionId);
+    expect(select.selectedOptions[0].textContent?.trim()).toBe('Yes');
+  });
+
+  it('initializes an editable dropdown from the API selectedOptionId', () => {
+    auth.enabled = true;
+    const overview = completeIntakeOverview();
+    const question = overview.sections[0].questions[0];
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    api.intakeResponse = overview;
+
+    component.loadIntakeOverview();
+    fixture.detectChanges();
+
+    expect(component.questionDrafts()[question.questionId].selectedOptionId).toBe('option-1');
+    const select = fixture.nativeElement.querySelector(`#answer-${question.questionId}`) as HTMLSelectElement;
+    expect(select.value).toBe('option-1');
+    expect(select.selectedOptions[0].textContent?.trim()).toBe('Yes');
   });
 
   it('keeps the intake read-only after leaving INTAKE_SAVED', () => {

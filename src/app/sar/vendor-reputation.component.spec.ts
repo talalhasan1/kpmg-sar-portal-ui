@@ -14,6 +14,7 @@ class FakeEntraAuthService {
   isAdmin = signal(false);
 
   isEnabled(): boolean { return this.enabled; }
+  canActOnOwnedSar(): boolean { return true; }
 }
 
 class FakeSarApiService {

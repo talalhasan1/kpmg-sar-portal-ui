@@ -8,6 +8,7 @@ import {
   AiAnalysisResponsesUpdateResponse,
   AssessmentCreateRequest,
   AssessmentCreateResponse,
+  CurrentUserProfile,
   AssessmentDetails,
   AiAnalysisResponse,
   DashboardFilterOptions,
@@ -40,6 +41,10 @@ export class SarApiService {
 
   getActiveIntakeQuestionnaire(): Observable<ActiveIntakeQuestionnaire> {
     return this.http.get<ActiveIntakeQuestionnaire>(`${this.baseUrl}/api/v1/questionnaires/intake/active`);
+  }
+
+  getCurrentUser(): Observable<CurrentUserProfile> {
+    return this.http.get<CurrentUserProfile>(`${this.baseUrl}/api/v1/me`);
   }
 
   createAssessment(payload: AssessmentCreateRequest, idempotencyKey = crypto.randomUUID()): Observable<AssessmentCreateResponse> {

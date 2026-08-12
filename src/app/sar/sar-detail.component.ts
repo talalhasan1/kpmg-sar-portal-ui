@@ -147,10 +147,10 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                               <div class="intake-answer-editor">
                                 @if (question.options?.length) {
                                   <label [for]="'answer-' + question.questionId">Select an answer</label>
-                                  <select [id]="'answer-' + question.questionId" [value]="draftFor(question).selectedOptionId || ''" (change)="saveOption(question, $any($event.target).value || null)">
-                                    <option value="">Select an answer</option>
+                                  <select [id]="'answer-' + question.questionId" (change)="saveOption(question, $any($event.target).value || null)">
+                                    <option value="" [selected]="!selectedOptionIdFor(question)">Select an answer</option>
                                     @for (option of question.options; track option.optionId) {
-                                      <option [value]="option.optionId">{{ option.optionLabel }}</option>
+                                      <option [value]="option.optionId" [selected]="option.optionId === selectedOptionIdFor(question)">{{ option.optionLabel }}</option>
                                     }
                                   </select>
                                 } @else {
@@ -407,10 +407,16 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly missingChecklistItems = computed(() => (this.checklist()?.items || []).filter(item => this.isChecklistItemMissing(item)));
   readonly hasUnsavedChecklistChanges = computed(() => (this.checklist()?.items || []).some(item => this.isChecklistItemDirty(item)));
   readonly canWriteAssessment = computed(() => {
-    if (!this.auth.isEnabled()) return true;
     const details = this.details();
     return !!this.auth.userId()
-      && this.auth.userId() === details?.owner?.userId;
+      && this.auth.userId() === details?.owner?.userId
+      && this.auth.canEditOwnedSar();
+  });
+  readonly canActOnAssessment = computed(() => {
+    const details = this.details();
+    return !!this.auth.userId()
+      && this.auth.userId() === details?.owner?.userId
+      && this.auth.canActOnOwnedSar();
   });
   readonly isIntakeDraft = computed(() => this.currentWorkflowState() === 'INTAKE_SAVED');
   readonly canEditIntakeDraft = computed(() => this.canWriteAssessment() && this.isIntakeDraft());
@@ -438,13 +444,13 @@ export class SarDetailComponent implements OnDestroy, OnInit {
         : draft.answerValue.trim() !== (question.answerValue || question.answer || '').trim();
     });
   });
-  readonly showReadOnlyAccess = computed(() => this.auth.isEnabled() && !this.canWriteAssessment());
-  readonly canCalculateInherentRisk = computed(() => this.canWriteAssessment()
+  readonly showReadOnlyAccess = computed(() => !this.canWriteAssessment());
+  readonly canCalculateInherentRisk = computed(() => this.canActOnAssessment()
     && this.isIntakeDraft()
     && this.requiredIntakeResponsesComplete()
     && !this.hasUnsavedIntakeDraftChanges()
     && !this.calculatingRisk());
-  readonly canEditChecklist = computed(() => this.canWriteAssessment() && this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
+  readonly canEditChecklist = computed(() => this.canActOnAssessment() && this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
   readonly isChecklistValidationQueued = computed(() => this.currentWorkflowState() === 'CHECKLIST_VALIDATION_QUEUED');
   readonly isReportGenerationInProgress = computed(() => this.currentWorkflowState() === 'REPORT_GENERATION_IN_PROGRESS');
   readonly isChecklistReadOnly = computed(() => this.currentWorkflowState() === 'COMPLETED' || this.currentWorkflowState() === 'COMPLETED_WITH_LIMITATIONS');
@@ -524,7 +530,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       error: () => this.error.set('Check that the assessment exists and that the backend is running on http://127.0.0.1:8000.')
     });
   }
-  loadIntakeOverview(): void { const id = this.assessmentId(); if (!id) return; this.loadingIntake.set(true); this.intakeError.set(''); this.api.getIntakeOverview(id).pipe(finalize(() => this.loadingIntake.set(false))).subscribe({ next: (overview: IntakeOverview) => { this.intake.set(overview); this.loadVendorReputationSummary(); }, error: () => this.intakeError.set('Submitted intake responses could not be loaded.') }); }
+  loadIntakeOverview(): void { const id = this.assessmentId(); if (!id) return; this.loadingIntake.set(true); this.intakeError.set(''); this.api.getIntakeOverview(id).pipe(finalize(() => this.loadingIntake.set(false))).subscribe({ next: (overview: IntakeOverview) => { this.intake.set(overview); this.initializeQuestionDrafts(overview); this.loadVendorReputationSummary(); }, error: () => this.intakeError.set('Submitted intake responses could not be loaded.') }); }
   loadVendorReputationSummary(): void {
     this.vendorReputationPollingSubscription?.unsubscribe();
     this.vendorReputationPollingSubscription = null;
@@ -628,7 +634,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     });
   }
   uploadChecklistDocument(item: DocumentChecklistItem, event: Event): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canActOnAssessment()) return;
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
@@ -652,7 +658,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     });
   }
   deleteChecklistDocument(document: AssessmentDocument): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canActOnAssessment()) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId || !this.canEditChecklist() || !window.confirm(`Delete ${document.original_filename}?`)) return;
     this.deletingDocumentId.set(document.document_id);
@@ -704,9 +710,28 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     return error.statusText || `The report download failed (HTTP ${error.status || 'unknown'}).`;
   }
   answerFor(question: IntakeOverviewQuestion): string { const option = question.options?.find((item: IntakeOverviewQuestionOption) => item.optionId === question.selectedOptionId)?.optionLabel; return question.answerValue || question.answer || option || ''; }
-  draftFor(question: IntakeOverviewQuestion): IntakeQuestionDraft { return this.questionDrafts()[question.questionId] || { selectedOptionId: question.selectedOptionId, answerValue: question.answerValue || question.answer || '' }; }
+  draftFor(question: IntakeOverviewQuestion): IntakeQuestionDraft {
+    const draft = this.questionDrafts()[question.questionId];
+    const selectedOptionId = draft?.selectedOptionId && question.options.some(option => option.optionId === draft.selectedOptionId)
+      ? draft.selectedOptionId
+      : question.selectedOptionId;
+    return { selectedOptionId, answerValue: draft?.answerValue ?? question.answerValue ?? question.answer ?? '' };
+  }
+  selectedOptionIdFor(question: IntakeOverviewQuestion): string | null {
+    return this.draftFor(question).selectedOptionId;
+  }
   setDraftOption(questionId: string, selectedOptionId: string | null): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId, answerValue: drafts[questionId]?.answerValue || '' } })); }
   setDraftAnswer(questionId: string, answerValue: string): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId: drafts[questionId]?.selectedOptionId ?? null, answerValue } })); }
+  private initializeQuestionDrafts(overview: IntakeOverview): void {
+    const drafts: Record<string, IntakeQuestionDraft> = {};
+    for (const question of [...overview.sections.flatMap(section => section.questions), ...overview.triage]) {
+      drafts[question.questionId] = {
+        selectedOptionId: question.selectedOptionId,
+        answerValue: question.answerValue || question.answer || ''
+      };
+    }
+    this.questionDrafts.set(drafts);
+  }
   saveOption(question: IntakeOverviewQuestion, selectedOptionId: string | null): void {
     if (!this.canEditIntakeDraft()) return;
     this.setDraftOption(question.questionId, selectedOptionId);
@@ -723,7 +748,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     }, 700));
   }
   calculateInherentRisk(): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canActOnAssessment()) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId || !this.canCalculateInherentRisk()) return;
     const previousRiskRunId = this.details()?.risk?.latestRunId ?? null;
@@ -768,7 +793,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     return draft.selectedVerdict === item.baseVerdict || !!draft.reason.trim();
   }
   saveChecklistItemReview(item: DocumentChecklistItem): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canActOnAssessment()) return;
     if (!this.canSaveChecklistItem(item)) return;
     const assessmentId = this.assessmentId();
     if (!assessmentId) return;
@@ -807,7 +832,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       && this.missingChecklistItems().length === 0;
   }
   submitChecklistReview(): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canActOnAssessment()) return;
     const assessmentId = this.assessmentId();
     const checklist = this.checklist();
     if (!assessmentId || !checklist) return;

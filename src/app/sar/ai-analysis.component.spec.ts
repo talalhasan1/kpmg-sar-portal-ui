@@ -19,6 +19,8 @@ class FakeEntraAuthService {
   isEnabled(): boolean {
     return this.enabled;
   }
+
+  canEditOwnedSar(): boolean { return true; }
 }
 
 class FakeSarApiService {

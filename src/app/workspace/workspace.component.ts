@@ -3,6 +3,7 @@ import { Router, RouterLink } from "@angular/router";
 import { finalize, forkJoin } from "rxjs";
 
 import { SarApiService } from "../api/sar-api.service";
+import { EntraAuthService } from '../auth/entra-auth.service';
 import {
   DashboardFilterOptions,
   DashboardRisk,
@@ -51,9 +52,9 @@ type SortKey =
           >
           <span class="action-arrow">→</span>
         </button>
-        <a routerLink="/assessment/new" class="button primary create-request"
-          >+ Create request</a
-        >
+        @if (auth.canCreateSar()) {
+          <a routerLink="/assessment/new" class="button primary create-request">+ Create request</a>
+        }
       </div>
     </section>
 
@@ -354,6 +355,7 @@ type SortKey =
 })
 export class WorkspaceComponent implements OnInit {
   private readonly api = inject(SarApiService);
+  readonly auth = inject(EntraAuthService);
   private readonly router = inject(Router);
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 

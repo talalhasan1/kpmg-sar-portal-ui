@@ -29,7 +29,7 @@ import { ThemeService } from './theme.service';
         @if (globalSearchOpen()) {
           <div class="global-search-results" role="listbox">
             <p class="global-search-group">QUICK ACTIONS</p>
-            <button type="button" class="global-search-action" role="option" (click)="createNewSar()"><strong>＋ Create new SAR</strong><span>Start a security assessment request</span></button>
+            @if (auth.canCreateSar()) { <button type="button" class="global-search-action" role="option" (click)="createNewSar()"><strong>＋ Create new SAR</strong><span>Start a security assessment request</span></button> }
             @if (globalSearchQuery().length >= 2) { <p class="global-search-group">SAR RESULTS</p> }
             @if (globalSearchError()) { <p class="global-search-empty">{{ globalSearchError() }}</p> }
             @if (globalSearchQuery().length >= 2 && !globalSearchLoading() && !globalSearchError() && !globalResults().length) { <p class="global-search-empty">No matching SAR requests found.</p> }

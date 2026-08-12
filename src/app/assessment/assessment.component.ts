@@ -7,6 +7,7 @@ import { Subscription, finalize } from 'rxjs';
 import { SarApiService } from '../api/sar-api.service';
 import { ActiveIntakeQuestionnaire, AssessmentResponseInput, BlankQuestion, BlankQuestionSection } from '../api/api.models';
 import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.component';
+import { EntraAuthService } from '../auth/entra-auth.service';
 
 @Component({
   selector: 'sar-assessment',
@@ -21,7 +22,7 @@ import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.
       </div>
       <div class="overview-actions">
         @if (requiredFieldsRemaining) { <span class="intake-missing-count" role="status">{{ requiredFieldsRemaining }} required {{ requiredFieldsRemaining === 1 ? 'field' : 'fields' }} remaining</span> }
-        <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire">{{ loading ? 'Saving assessment…' : 'Save draft & continue' }}</button>
+        <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire || !auth.canCreateSar()">{{ loading ? 'Saving assessment…' : 'Save draft & continue' }}</button>
       </div>
     </section>
 
@@ -94,6 +95,7 @@ import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.
 })
 export class AssessmentComponent implements OnDestroy, OnInit {
   private readonly api = inject(SarApiService);
+  readonly auth = inject(EntraAuthService);
   private readonly router = inject(Router);
   questionnaire: ActiveIntakeQuestionnaire | null = null;
   questionnaireForm = new FormGroup<Record<string, FormControl<string>>>({});
@@ -148,6 +150,10 @@ export class AssessmentComponent implements OnDestroy, OnInit {
   formatName(value: string | null): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Assessment'; }
   saveForm(): void { this.submitAssessment(); }
   submitAssessment(): void {
+    if (!this.auth.canCreateSar()) {
+      this.error = 'You do not have permission to create a SAR.';
+      return;
+    }
     if (!this.questionnaire) return;
     const requiredRootControls = [this.technologyNameControl, this.vendorNameControl, this.productNameControl];
     if (requiredRootControls.some(control => !control.value.trim())) {

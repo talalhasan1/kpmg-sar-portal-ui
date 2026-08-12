@@ -155,7 +155,6 @@ export class AiAnalysisComponent implements OnInit {
   readonly actionError = signal('');
   readonly actionSuccess = signal('');
   readonly canEdit = computed(() => {
-    if (!this.auth.isEnabled()) return true;
     const details = this.assessmentDetails();
     const state = details?.workflow?.currentState;
     const editableState = state === 'AWAITING_CHECKLIST_REVIEW'
@@ -163,6 +162,7 @@ export class AiAnalysisComponent implements OnInit {
       || state === 'COMPLETED_WITH_LIMITATIONS';
     return !!this.auth.userId()
       && this.auth.userId() === details?.owner?.userId
+      && this.auth.canEditOwnedSar()
       && editableState;
   });
   readonly sortedQuestions = computed(() => this.questions().slice().sort((a, b) => this.riskOrder(a.localRiskBand) - this.riskOrder(b.localRiskBand) || a.questionText.localeCompare(b.questionText)));

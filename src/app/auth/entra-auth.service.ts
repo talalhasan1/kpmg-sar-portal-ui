@@ -1,11 +1,15 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { AccountInfo, PublicClientApplication } from '@azure/msal-browser';
+import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { CurrentUserProfile } from '../api/api.models';
+import { SarApiService } from '../api/sar-api.service';
 
 type Claims = Record<string, unknown>;
 
 @Injectable({ providedIn: 'root' })
 export class EntraAuthService {
+  private readonly api = inject(SarApiService);
   private readonly enabled = environment.enableEntraAuth;
   private readonly configured = this.enabled && Boolean(environment.msal.clientId && environment.msal.authority);
   private readonly client = this.configured ? new PublicClientApplication({
@@ -19,17 +23,29 @@ export class EntraAuthService {
 
   readonly ready = signal(false);
   readonly account = signal<AccountInfo | null>(null);
-  readonly roles = computed(() => this.claimRoles(this.account()));
-  readonly userId = computed(() => this.claimUserId(this.account()));
+  readonly profile = signal<CurrentUserProfile | null>(null);
+  readonly profileError = signal('');
+  readonly roles = computed(() => this.enabled ? this.claimRoles(this.account()) : this.profile()?.role ? [this.profile()!.role] : []);
+  readonly userId = computed(() => this.enabled ? this.claimUserId(this.account()) : this.profile()?.userId || null);
   readonly isAdmin = computed(() => this.roles().includes('sar.admin'));
-  readonly isAuthenticated = computed(() => !!this.account());
+  readonly isAuthenticated = computed(() => this.enabled ? !!this.account() : !!this.profile());
   readonly isEnabled = () => this.enabled;
   readonly isConfigured = () => this.configured;
-  readonly userName = computed(() => this.account()?.name || this.account()?.username || 'User');
+  readonly userName = computed(() => this.enabled ? this.account()?.name || this.account()?.username || 'User' : this.profile()?.username || 'User');
   readonly userInitials = computed(() => this.userName().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'U');
 
   async initialize(): Promise<void> {
     if (this.ready()) return;
+    if (!this.enabled) {
+      try {
+        this.profile.set(await firstValueFrom(this.api.getCurrentUser()));
+      } catch {
+        this.profile.set(null);
+        this.profileError.set('Your user profile could not be loaded. Actions are unavailable until it can be retrieved.');
+      }
+      this.ready.set(true);
+      return;
+    }
     if (!this.client) { this.ready.set(true); return; }
     await this.client.initialize();
     const result = await this.client.handleRedirectPromise();
@@ -63,6 +79,11 @@ export class EntraAuthService {
       return null;
     }
   }
+
+  canCreateSar(): boolean { return this.enabled || this.profile()?.permissions.canCreateSar === true; }
+  canViewAllSars(): boolean { return this.enabled || this.profile()?.permissions.canViewAllSars === true; }
+  canEditOwnedSar(): boolean { return this.enabled || this.profile()?.permissions.canEditOwnedSar === true; }
+  canActOnOwnedSar(): boolean { return this.enabled || this.profile()?.permissions.canActOnOwnedSar === true; }
 
   private claimRoles(account: AccountInfo | null): string[] {
     const roles = (account?.idTokenClaims as Claims | undefined)?.['roles'];

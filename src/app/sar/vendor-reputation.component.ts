@@ -214,10 +214,10 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   });
   readonly evidenceCount = computed(() => this.evidenceGroups().reduce((total, group) => total + group.items.length, 0));
   readonly canWriteAssessment = computed(() => {
-    if (!this.auth.isEnabled()) return true;
     const details = this.assessmentDetails();
     return !!this.auth.userId()
-      && this.auth.userId() === details?.owner?.userId;
+      && this.auth.userId() === details?.owner?.userId
+      && this.auth.canActOnOwnedSar();
   });
   readonly canEditHitl = computed(() =>
     this.canWriteAssessment()

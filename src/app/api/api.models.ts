@@ -12,6 +12,17 @@ export interface ActiveIntakeQuestionnaire { intakeQuestionnaireVersionId: strin
 export interface AssessmentResponseInput { questionId: string; selectedOptionId?: string; answerValue?: string; }
 export interface AssessmentCreateRequest { intakeQuestionnaireVersionId: string; triageQuestionnaireVersionId: string; technologyName: string; vendorName: string; productName: string; responses: AssessmentResponseInput[]; }
 export interface AssessmentCreateResponse { assessmentId: string; workflowId: string; status: 'INTAKE_SAVED'; }
+export interface CurrentUserProfile {
+  userId: string;
+  username: string;
+  role: string;
+  permissions: {
+    canCreateSar: boolean;
+    canViewAllSars: boolean;
+    canEditOwnedSar: boolean;
+    canActOnOwnedSar: boolean;
+  };
+}
 export interface IntakeQuestionUpdateRequest { selectedOptionId?: string | null; answerValue?: string | null; reason?: string | null; expectedWorkflowVersion: number; }
 export interface IntakeQuestionUpdateResponse { questionId: string; selectedOptionId: string | null; answerValue: string | null; responseVersion: number; updatedAt: string; status: 'saved'; }
 export interface AiAnalysisResponseUpdateInput { questionId: string; selectedOptionId?: string; answerValue?: string; reason: string; }
