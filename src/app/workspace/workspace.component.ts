@@ -277,7 +277,7 @@ type SortKey =
                     <a [routerLink]="['/sar', row.sarId]" class="id">{{
                       displaySarReference(row)
                     }}</a
-                    ><small>{{ row.assessment }}</small>
+                    ><small>{{ formatAssessment(row.assessment) }}</small>
                   </td>
                   <td>
                     <strong>{{ row.vendor || "Not specified" }}</strong
@@ -515,10 +515,16 @@ export class WorkspaceComponent implements OnInit {
       : "Not set";
   }
   formatStatus(value: DashboardStatus): string {
-    if (value === "completed_with_limitations") return "Completed w/ limits";
+    if (value === "completed" || value === "completed_with_limitations") return "Completed";
     return value
       .replaceAll("_", " ")
       .replace(/\b\w/g, (letter) => letter.toUpperCase());
+  }
+  formatAssessment(value: string): string {
+    const normalized = value.trim().toLowerCase().replaceAll("_", " ").replace(/\s+/g, " ");
+    return normalized === "completed with limitations" || normalized === "completed w/ limits"
+      ? "Completed"
+      : value;
   }
   formatRisk(value: DashboardRisk): string {
     return value === "not_assessed"

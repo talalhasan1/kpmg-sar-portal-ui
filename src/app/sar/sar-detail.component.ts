@@ -49,7 +49,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
           </section>
           <section class="sar-overview-card">
           <div class="sar-overview-main">
-            <div class="sar-progress-header"><div><p>ASSESSMENT PROGRESS</p><strong>{{ assessment.progressPercent || 0 }}% complete</strong></div><span class="detail-status" [class]="'detail-status ' + statusClass(assessment.status)">{{ readableStatus(assessment.status) }}</span></div>
+            <div class="sar-progress-header"><div><p>ASSESSMENT PROGRESS</p><strong>{{ assessment.progressPercent || 0 }}% complete</strong></div><span class="detail-status" [class]="'detail-status ' + statusClass(assessment.status)">{{ readableMainStatus(assessment.status) }}</span></div>
             <div class="sar-progress-track"><span [style.width.%]="assessment.progressPercent || 0"></span></div>
             <div class="sar-owner-line"><span>Requested by <strong>{{ assessment.requestedBy || '—' }}</strong></span><span>Owner <strong>{{ assessment.owner?.username || 'Unassigned' }}</strong></span>@if (showReadOnlyAccess()) { <span class="read-only-chip"><span></span>Read-only access</span> }<span>Last updated <strong>{{ assessment.updatedAt | date:'d MMM y, h:mm a' }}</strong></span></div>
           </div>
@@ -66,7 +66,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
         <section class="sar-stat-grid" aria-label="Assessment summary">
           <article><span>Intake responses</span><strong>{{ assessment.intake?.answeredResponses || 0 }}<small>/ {{ assessment.intake?.totalResponses || 0 }}</small></strong><p>{{ readableStatus(assessment.intake?.status) }}</p></article>
           <article><span>Evidence documents</span><strong>{{ assessment.documents?.totalDocuments || 0 }}</strong><p>{{ assessment.documentChecklist?.itemCount || 0 }} checklist items</p></article>
-          <article><span>Vendor reputation</span><strong>{{ readableStatus(assessment.vendorReputation?.status) }}</strong><p>Research status</p></article>
+          <article><span>Vendor reputation</span><strong>{{ readableVendorReputationStatus(assessment.vendorReputation?.status) }}</strong><p>Research status</p></article>
           <article><span>Assessment report</span><strong>{{ readableStatus(assessment.report?.status) }}</strong><p>{{ assessment.report?.reportVersion ? 'Version ' + assessment.report!.reportVersion : 'Not generated' }}</p></article>
         </section>
 
@@ -992,6 +992,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     if (state === 'COMPLETED' || state === 'COMPLETED_WITH_LIMITATIONS') {
       this.loadChecklist();
       this.checklistSuccess.set('Checklist review completed successfully.');
+      this.selectTab('Assessment Report');
       return;
     }
     if (state === 'AWAITING_CHECKLIST_REVIEW' && (details.workflow?.workflowVersion ?? submittedWorkflowVersion) > submittedWorkflowVersion) {
@@ -1011,6 +1012,18 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     this.checklistSuccess.set('Checklist review was accepted and is still processing.');
   }
   readableStatus(value: string | null | undefined): string { return value ? value.replaceAll('_', ' ').replace(/\b\w/g, item => item.toUpperCase()) : 'Pending'; }
+  readableMainStatus(value: string | null | undefined): string {
+    return value === 'COMPLETED' || value === 'COMPLETED_WITH_LIMITATIONS'
+      || value === 'completed' || value === 'completed_with_limitations'
+      ? 'Completed'
+      : this.readableStatus(value);
+  }
+  readableVendorReputationStatus(value: string | null | undefined): string {
+    const normalized = value?.toLowerCase();
+    return normalized === 'completed' || normalized === 'completed_with_limitations'
+      ? 'Completed'
+      : this.readableStatus(value);
+  }
   displayInherentRiskLevel(value: string | null | undefined): string { return value === 'not_assessed' ? 'N/A' : this.readableStatus(value); }
   statusClass(value: string | null | undefined): string { return (value || 'pending').toLowerCase().replaceAll('_', '-'); }
   riskClass(value: string | null | undefined): string { return 'risk-' + (value || 'unknown').toLowerCase().replaceAll('_', '-'); }

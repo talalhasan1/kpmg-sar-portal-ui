@@ -310,7 +310,8 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   }
 
   readable(value: string | null | undefined): string {
-    if (value === 'completed_with_limitations') return 'Completed w/ limits';
+    const normalized = value?.toLowerCase();
+    if (normalized === 'completed' || normalized === 'completed_with_limitations') return 'Completed';
     return value ? value.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()) : 'Not available';
   }
 

@@ -130,10 +130,13 @@ describe('SarDetailComponent checklist submission polling', () => {
     tick(2000);
     expect(api.getDetailsCalls).toBe(2);
     expect(component.checklistSuccess()).toBe('Checklist accepted. Report generation is in progress.');
+    expect(component.activeTab()).toBe('Checklist');
 
     tick(2000);
     expect(api.getDetailsCalls).toBe(3);
     expect(component.canOpenReportPreview()).toBeTrue();
+    expect(component.activeTab()).toBe('Assessment Report');
+    expect(api.reportPreviewCalls).toBe(1);
     expect(api.submitCalls).toBe(1);
   }));
 
@@ -153,6 +156,8 @@ describe('SarDetailComponent checklist submission polling', () => {
     tick(2000);
     expect(api.getDetailsCalls).toBe(3);
     expect(component.canOpenReportPreview()).toBeTrue();
+    expect(component.activeTab()).toBe('Assessment Report');
+    expect(api.reportPreviewCalls).toBe(1);
     expect(api.submitCalls).toBe(1);
   }));
 
