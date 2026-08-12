@@ -68,7 +68,6 @@ interface DisplayEvidence {
             <div class="vendor-risk-title">
               <span [class]="'vendor-risk-badge risk-' + assessment.riskBand">{{ readable(assessment.riskBand) }}</span>
               <h2>{{ readable(assessment.riskBand) }} risk vendor</h2>
-              <button type="button" class="vendor-rerun-button" (click)="rerunReputation()" [disabled]="!canWriteAssessment() || rerunning()"><span aria-hidden="true">↻</span>{{ rerunning() ? 'Re-running reputation check…' : 'Re-run reputation check' }}</button>
             </div>
             <p>{{ assessment.riskRationale }}</p>
           </section>
@@ -82,9 +81,6 @@ interface DisplayEvidence {
             <p>VENDOR REPUTATION RISK</p>
             <h2>Assessment pending</h2>
             <span>The latest check has not produced an overall reputation assessment yet.</span>
-            <div class="vendor-summary-actions">
-              <button type="button" class="vendor-rerun-button" (click)="rerunReputation()" [disabled]="!canWriteAssessment() || rerunning()"><span aria-hidden="true">↻</span>{{ rerunning() ? 'Re-running reputation check…' : 'Re-run reputation check' }}</button>
-            </div>
           </section>
         }
 
@@ -132,7 +128,7 @@ interface DisplayEvidence {
         <section class="vendor-hitl-card" id="hitl-review">
           <header>
             <div><p>HUMAN-IN-THE-LOOP REVIEW</p><h2><span aria-hidden="true">⌘</span> Vendor Trust Center & certifications</h2></div>
-            <div class="vendor-hitl-heading-actions"><span>{{ readable(data.hitl_review?.review_status || 'awaiting_review') }}</span><button type="button" class="vendor-primary-button" (click)="submitHitlReview()" [disabled]="!canWriteAssessment() || submittingReview()"><span aria-hidden="true">✓</span>{{ submittingReview() ? 'Saving…' : 'Save review' }}</button></div>
+            <div class="vendor-hitl-heading-actions"><span>{{ readable(data.hitl_review?.review_status || 'awaiting_review') }}</span><button type="button" class="vendor-primary-button" (click)="submitHitlReview()" [disabled]="!canEditHitl() || submittingReview()"><span aria-hidden="true">✓</span>{{ submittingReview() ? 'Saving…' : 'Save review' }}</button></div>
           </header>
           @if (hasMissingEvidence()) {
             <div class="vendor-missing-evidence" role="alert">
@@ -145,19 +141,19 @@ interface DisplayEvidence {
           <div class="vendor-hitl-form">
             <label class="vendor-trust-url">
               <span>Trust Center URL</span>
-              <div><input type="url" [value]="trustCenterUrl()" placeholder="https://trust.vendor.com" [disabled]="!canWriteAssessment()" (input)="trustCenterUrl.set($any($event.target).value)" /><button type="button" (click)="verifyTrustCenter()" [disabled]="!canWriteAssessment() || verifyingTrustCenter() || !trustCenterUrl().trim()"><span aria-hidden="true">◎</span>{{ verifyingTrustCenter() ? 'Verifying…' : 'Verify' }}</button></div>
+              <div><input type="url" [value]="trustCenterUrl()" placeholder="https://trust.vendor.com" [disabled]="!canEditHitl()" (input)="trustCenterUrl.set($any($event.target).value)" /><button type="button" (click)="verifyTrustCenter()" [disabled]="!canEditHitl() || verifyingTrustCenter() || !trustCenterUrl().trim()"><span aria-hidden="true">◎</span>{{ verifyingTrustCenter() ? 'Verifying…' : 'Verify' }}</button></div>
               <small>Verify the vendor-supplied Trust Center before submitting.</small>
             </label>
             <label [class]="'vendor-review-field status-' + statusClass(soc2Status())">
               <span>SOC 2 Report Availability <i>(AI-detected)</i></span>
-              <select [class]="'status-' + statusClass(soc2Status())" [value]="soc2Status()" [disabled]="!canWriteAssessment()" (change)="soc2Status.set($any($event.target).value)">
+              <select [class]="'status-' + statusClass(soc2Status())" [value]="soc2Status()" [disabled]="!canEditHitl()" (change)="soc2Status.set($any($event.target).value)">
                 @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
               <small>Source: AI explainability<br />{{ data.hitl_review?.soc2_auto_evidence_text || 'No AI evidence available.' }}</small>
             </label>
             <label [class]="'vendor-review-field status-' + statusClass(iso27001Status())">
               <span>ISO 27001 Certification <i>(AI-detected)</i></span>
-              <select [class]="'status-' + statusClass(iso27001Status())" [value]="iso27001Status()" [disabled]="!canWriteAssessment()" (change)="iso27001Status.set($any($event.target).value)">
+              <select [class]="'status-' + statusClass(iso27001Status())" [value]="iso27001Status()" [disabled]="!canEditHitl()" (change)="iso27001Status.set($any($event.target).value)">
                 @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
               <small>Source: AI explainability<br />{{ data.hitl_review?.iso27001_auto_evidence_text || 'No AI evidence available.' }}</small>
@@ -166,7 +162,7 @@ interface DisplayEvidence {
           <label class="vendor-remarks">
             <span>Reviewer remarks <i>(optional)</i></span>
             <small>Add context, concerns, or vendor facts. This is included when the reputation check is re-run.</small>
-            <textarea rows="4" [value]="reviewerRemarks()" placeholder="Add reviewer context, concerns, or known vendor facts…" [disabled]="!canWriteAssessment()" (input)="reviewerRemarks.set($any($event.target).value)"></textarea>
+            <textarea rows="4" [value]="reviewerRemarks()" placeholder="Add reviewer context, concerns, or known vendor facts…" [disabled]="!canEditHitl()" (input)="reviewerRemarks.set($any($event.target).value)"></textarea>
           </label>
         </section>
       }
@@ -195,7 +191,6 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   readonly reviewerRemarks = signal('');
   readonly verifyingTrustCenter = signal(false);
   readonly submittingReview = signal(false);
-  readonly rerunning = signal(false);
   readonly actionError = signal('');
   readonly actionSuccess = signal('');
   readonly reviewerStatuses = ['Available', 'Under NDA', 'Not Available', 'Missing', 'Unknown'] as const;
@@ -224,6 +219,11 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     return !!this.auth.userId()
       && this.auth.userId() === details?.owner?.userId;
   });
+  readonly canEditHitl = computed(() =>
+    this.canWriteAssessment()
+    && ['PARALLEL_ENRICHMENT_IN_PROGRESS', 'CHECKLIST_GENERATION_IN_PROGRESS', 'AWAITING_CHECKLIST_REVIEW']
+      .includes(this.assessmentDetails()?.workflow?.currentState || '')
+  );
 
   ngOnInit(): void {
     this.assessmentId.set(this.route.snapshot.paramMap.get('id') || '');
@@ -319,7 +319,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   }
 
   verifyTrustCenter(): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canEditHitl()) return;
     const jobId = this.jobId();
     const trustCenterUrl = this.trustCenterUrl().trim();
     if (!jobId || !trustCenterUrl) return;
@@ -337,7 +337,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   }
 
   submitHitlReview(): void {
-    if (!this.canWriteAssessment()) return;
+    if (!this.canEditHitl()) return;
     const jobId = this.jobId();
     if (!jobId) return;
     this.resetActionMessage();
@@ -355,22 +355,6 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     });
   }
 
-  rerunReputation(): void {
-    if (!this.canWriteAssessment()) return;
-    const assessmentId = this.assessmentId();
-    if (!assessmentId) return;
-    this.resetActionMessage();
-    this.rerunning.set(true);
-    this.api.runVendorReputation(assessmentId)
-      .pipe(finalize(() => this.rerunning.set(false)))
-      .subscribe({
-        next: () => {
-          this.actionSuccess.set('A new vendor reputation check has been requested. Processing results now.');
-          this.pollVendorReputation();
-        },
-        error: () => this.actionError.set('The vendor reputation check could not be started. Please try again.')
-      });
-  }
 
   private populateReview(report: VendorReputationView): void {
     const review = report.hitl_review;

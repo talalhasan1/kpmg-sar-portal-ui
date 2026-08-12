@@ -25,7 +25,6 @@ class FakeSarApiService {
   currentCalls = 0;
   viewCalls = 0;
   evidenceCalls = 0;
-  rerunCalls = 0;
   verifyCalls = 0;
   hitlCalls = 0;
 
@@ -47,11 +46,6 @@ class FakeSarApiService {
   getVendorReputationLiveEvidence() {
     this.evidenceCalls += 1;
     return of(liveEvidence());
-  }
-
-  runVendorReputation() {
-    this.rerunCalls += 1;
-    return of({ status: 'accepted' });
   }
 
   verifyVendorTrustCenter() {
@@ -153,22 +147,10 @@ describe('VendorReputationComponent polling', () => {
     }));
   });
 
-  it('starts polling after rerun succeeds without repeating the POST', fakeAsync(() => {
-    api.currentQueue = [vendorCurrent('running'), vendorCurrent('completed', 'job-1')];
-
-    component.rerunReputation();
-    expect(api.rerunCalls).toBe(1);
-    tick(2000);
-    tick(2000);
-
-    expect(api.rerunCalls).toBe(1);
-    expect(api.viewCalls).toBe(1);
-    expect(api.evidenceCalls).toBe(1);
-  }));
-
   it('starts polling after Trust Center verification succeeds without repeating the POST', fakeAsync(() => {
     api.currentQueue = [vendorCurrent('running'), vendorCurrent('completed', 'job-1')];
     component.trustCenterUrl.set('https://trust.vendor.com');
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
 
     component.verifyTrustCenter();
     expect(api.verifyCalls).toBe(1);
@@ -182,6 +164,7 @@ describe('VendorReputationComponent polling', () => {
 
   it('polls current status after HITL review succeeds without repeating the POST', fakeAsync(() => {
     api.currentQueue = [vendorCurrent('running'), vendorCurrent('completed', 'job-1')];
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
 
     component.submitHitlReview();
     expect(api.hitlCalls).toBe(1);
@@ -246,7 +229,6 @@ describe('VendorReputationComponent polling', () => {
 
     expect(component.actionSuccess()).toContain('still underway');
     expect(component.loading()).toBeFalse();
-    expect(api.rerunCalls).toBe(0);
     expect(api.verifyCalls).toBe(0);
     expect(api.hitlCalls).toBe(0);
   }));
@@ -261,55 +243,154 @@ describe('VendorReputationComponent polling', () => {
 
   it('allows the owner to use Vendor Reputation mutation controls', () => {
     auth.enabled = true;
-    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid'));
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
     component.trustCenterUrl.set('https://trust.vendor.com');
 
-    component.rerunReputation();
     component.verifyTrustCenter();
     component.submitHitlReview();
 
     expect(component.canWriteAssessment()).toBeTrue();
-    expect(api.rerunCalls).toBe(1);
     expect(api.verifyCalls).toBe(1);
     expect(api.hitlCalls).toBe(1);
   });
 
+  it('keeps HITL editable for an owner awaiting HITL review', () => {
+    auth.enabled = true;
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
+    component.jobId.set('job-1');
+    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.currentStatus.set('completed');
+
+    component.verifyTrustCenter();
+    component.submitHitlReview();
+
+    expect(component.canWriteAssessment()).toBeTrue();
+    expect(component.canEditHitl()).toBeTrue();
+    expect(api.verifyCalls).toBe(1);
+    expect(api.hitlCalls).toBe(1);
+  });
+
+  ['CHECKLIST_VALIDATION_QUEUED', 'REPORT_GENERATION_IN_PROGRESS', 'COMPLETED', 'COMPLETED_WITH_LIMITATIONS', 'FAILED', 'CANCELLED'].forEach(workflowState => {
+    it(`blocks HITL mutations after the checklist gate in ${workflowState}`, () => {
+      auth.enabled = true;
+      component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', workflowState));
+      component.jobId.set('job-1');
+      component.trustCenterUrl.set('https://trust.vendor.com');
+      component.currentStatus.set('awaiting_hitl_review');
+
+      component.verifyTrustCenter();
+      component.submitHitlReview();
+
+      expect(component.canEditHitl()).toBeFalse();
+      expect(api.verifyCalls).toBe(0);
+      expect(api.hitlCalls).toBe(0);
+    });
+  });
+
+  ['PARALLEL_ENRICHMENT_IN_PROGRESS', 'CHECKLIST_GENERATION_IN_PROGRESS', 'AWAITING_CHECKLIST_REVIEW'].forEach(workflowState => {
+    it(`allows HITL editing for an owner in ${workflowState}`, () => {
+      auth.enabled = true;
+      component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', workflowState));
+      component.currentStatus.set('completed');
+
+      expect(component.canWriteAssessment()).toBeTrue();
+      expect(component.canEditHitl()).toBeTrue();
+    });
+  });
+
+  it('fails closed for null and unknown workflow states', () => {
+    auth.enabled = true;
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', null));
+    expect(component.canEditHitl()).toBeFalse();
+
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'UNKNOWN_STATE'));
+    expect(component.canEditHitl()).toBeFalse();
+  });
+
   it('blocks Vendor Reputation mutations for a different owner and sar.admin', () => {
     auth.enabled = true;
-    component.assessmentDetails.set(vendorAssessmentDetails('different-owner'));
+    component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
     component.trustCenterUrl.set('https://trust.vendor.com');
 
-    component.rerunReputation();
     component.verifyTrustCenter();
     component.submitHitlReview();
     expect(component.canWriteAssessment()).toBeFalse();
-    expect(api.rerunCalls).toBe(0);
     expect(api.verifyCalls).toBe(0);
     expect(api.hitlCalls).toBe(0);
 
-    auth.userId.set('different-owner');
+    auth.userId.set('owner-oid');
     auth.isAdmin.set(true);
-    component.rerunReputation();
     expect(component.canWriteAssessment()).toBeFalse();
-    expect(api.rerunCalls).toBe(0);
   });
 
-  it('preserves Vendor Reputation write behavior when local auth is disabled', () => {
-    component.assessmentDetails.set(vendorAssessmentDetails('different-owner'));
-    component.rerunReputation();
+  it('blocks all mutations for a different owner', () => {
+    auth.enabled = true;
+    component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'AWAITING_CHECKLIST_REVIEW'));
+    component.jobId.set('job-1');
+    component.trustCenterUrl.set('https://trust.vendor.com');
+
+    component.verifyTrustCenter();
+    component.submitHitlReview();
+
+    expect(component.canWriteAssessment()).toBeFalse();
+    expect(component.canEditHitl()).toBeFalse();
+    expect(api.verifyCalls).toBe(0);
+    expect(api.hitlCalls).toBe(0);
+  });
+
+  it('preserves Vendor Reputation authorization behavior when local auth is disabled', () => {
+    component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'COMPLETED'));
 
     expect(component.canWriteAssessment()).toBeTrue();
-    expect(api.rerunCalls).toBe(1);
+    expect(component.canEditHitl()).toBeFalse();
+  });
+
+  it('allows HITL mutations when local auth is disabled and awaiting review', () => {
+    component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'AWAITING_CHECKLIST_REVIEW'));
+    component.jobId.set('job-1');
+    component.trustCenterUrl.set('https://trust.vendor.com');
+
+    component.verifyTrustCenter();
+    component.submitHitlReview();
+
+    expect(component.canEditHitl()).toBeTrue();
+    expect(api.verifyCalls).toBe(1);
+    expect(api.hitlCalls).toBe(1);
+  });
+
+  it('keeps terminal HITL controls disabled while the section remains visible', () => {
+    auth.enabled = true;
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'CHECKLIST_VALIDATION_QUEUED'));
+    component.report.set(api.viewResponse);
+    fixture.detectChanges();
+
+    const hitlSection = fixture.nativeElement.querySelector('#hitl-review') as HTMLElement;
+    expect(hitlSection).not.toBeNull();
+    expect(hitlSection.querySelector('input[type="url"]').disabled).toBeTrue();
+    expect(hitlSection.querySelectorAll('select')[0].disabled).toBeTrue();
+    expect(hitlSection.querySelectorAll('select')[1].disabled).toBeTrue();
+    expect(hitlSection.querySelector('textarea').disabled).toBeTrue();
+    expect(hitlSection.querySelector('button.vendor-primary-button').disabled).toBeTrue();
+    expect(hitlSection.querySelector('button:not(.vendor-primary-button)').disabled).toBeTrue();
+    expect(fixture.nativeElement.textContent).not.toContain('Re-run reputation check');
+  });
+
+  it('does not render the rerun action for a pending Vendor Reputation assessment', () => {
+    component.report.set(vendorView());
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Assessment pending');
+    expect(fixture.nativeElement.textContent).not.toContain('Re-run reputation check');
   });
 });
 
-function vendorAssessmentDetails(ownerUserId: string): AssessmentDetails {
+function vendorAssessmentDetails(ownerUserId: string, workflowState: string | null = 'AWAITING_CHECKLIST_REVIEW'): AssessmentDetails {
   return {
     assessmentId: 'assessment-1',
     owner: { userId: ownerUserId, username: `${ownerUserId}@example.com`, role: 'owner' },
-    workflow: { currentState: 'COMPLETED', workflowVersion: 1, createdAt: null, updatedAt: null, completedAt: null, errorSummary: null }
+    workflow: { currentState: workflowState, workflowVersion: 1, createdAt: null, updatedAt: null, completedAt: null, errorSummary: null }
   } as AssessmentDetails;
 }
 
