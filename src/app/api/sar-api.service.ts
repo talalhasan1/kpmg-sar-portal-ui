@@ -174,7 +174,8 @@ export class SarApiService {
       assigneeUserId: filters.assigneeUserId,
       risk: filters.risk,
       fromDate: filters.fromDate,
-      toDate: filters.toDate
+      toDate: filters.toDate,
+      summaryBucket: filters.summaryBucket
     };
 
     for (const [name, value] of Object.entries(optionalFilters)) {

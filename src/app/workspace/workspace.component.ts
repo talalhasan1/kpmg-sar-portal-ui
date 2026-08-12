@@ -9,6 +9,7 @@ import {
   DashboardSarRequest,
   DashboardSarRequestFilters,
   DashboardStatus,
+  DashboardSummaryBucket,
   DashboardSummary,
 } from "../api/api.models";
 
@@ -40,7 +41,7 @@ type SortKey =
         <button
           class="my-actions-summary"
           type="button"
-          (click)="setStatus('awaiting_review')"
+          (click)="applyAssignedToMeFilter()"
           aria-label="View your review queue"
         >
           <span class="action-icon">✓</span>
@@ -444,32 +445,35 @@ export class WorkspaceComponent implements OnInit {
     );
   }
   updateFilter(key: keyof DashboardSarRequestFilters, value: string): void {
-    this.updateFilters({ [key]: value || undefined, page: 1 });
+    this.updateFilters({ [key]: value || undefined, summaryBucket: undefined, page: 1 });
   }
   setStatus(status: DashboardStatus): void {
     this.filtersOpen.set(true);
-    this.updateFilters({ status, page: 1 });
+    this.updateFilters({ status, summaryBucket: undefined, page: 1 });
   }
   showAllRequests(): void { this.clearFilters(); }
-  applyPendingFilter(): void {
+  applySummaryBucket(bucket: DashboardSummaryBucket): void {
     this.filtersOpen.set(true);
-    this.updateFilters({ status: 'processing', risk: undefined, fromDate: undefined, toDate: undefined, page: 1 });
+    this.filters.set({
+      search: '',
+      summaryBucket: bucket,
+      page: 1,
+      pageSize: this.filters().pageSize,
+    });
+    this.loadRequests();
+  }
+  applyPendingFilter(): void {
+    this.applySummaryBucket('pending');
   }
   applyHighRiskFilter(): void {
-    this.filtersOpen.set(true);
-    this.updateFilters({ status: undefined, risk: 'high', fromDate: undefined, toDate: undefined, page: 1 });
+    this.applySummaryBucket('high_risk');
   }
 
   applyAssignedToMeFilter(): void {
-    this.filtersOpen.set(true);
-    this.updateFilters({ status: 'awaiting_review', risk: undefined, fromDate: undefined, toDate: undefined, page: 1 });
+    this.applySummaryBucket('assigned_to_me');
   }
   applyCompletedThisMonthFilter(): void {
-    const now = new Date();
-    const fromDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-    const toDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
-    this.filtersOpen.set(true);
-    this.updateFilters({ status: 'completed', risk: undefined, fromDate, toDate, page: 1 });
+    this.applySummaryBucket('completed_this_month');
   }
   clearFilters(): void {
     window.clearTimeout(this.searchTimer);

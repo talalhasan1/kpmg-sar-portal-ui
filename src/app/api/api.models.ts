@@ -122,6 +122,12 @@ export type DashboardStatus =
 
 export type DashboardRisk = 'low' | 'medium' | 'high' | 'critical' | 'not_assessed';
 
+export type DashboardSummaryBucket =
+  | 'pending'
+  | 'assigned_to_me'
+  | 'high_risk'
+  | 'completed_this_month';
+
 export interface DashboardSummary {
   sarRequestsReceived: number;
   receivedToday: number;
@@ -180,6 +186,7 @@ export interface DashboardSarRequestFilters {
   risk?: DashboardRisk;
   fromDate?: string;
   toDate?: string;
+  summaryBucket?: DashboardSummaryBucket;
   page: number;
   pageSize: number;
 }
