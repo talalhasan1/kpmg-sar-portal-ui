@@ -42,7 +42,7 @@ interface DisplayEvidence {
               <span>Reputation check</span>
               <strong [class]="'vendor-status ' + statusClass(data.status)"><i aria-hidden="true"></i>{{ readable(data.status) }}</strong>
             </div>
-            <button type="button" class="vendor-hitl-jump" (click)="jumpToHitl()"><span aria-hidden="true">⌘</span> Review HITL</button>
+            <button type="button" class="vendor-hitl-jump" [class.is-inactive]="!canWriteAssessment()" [attr.title]="canWriteAssessment() ? 'Review HITL' : 'HITL review is inactive for your access level'" (click)="jumpToHitl()"><span aria-hidden="true">⌘</span> Review HITL @if (!canWriteAssessment()) { <small>Inactive</small> }</button>
           </div>
         }
       </header>
@@ -153,14 +153,14 @@ interface DisplayEvidence {
               <select [class]="'status-' + statusClass(soc2Status())" [value]="soc2Status()" [disabled]="!canWriteAssessment()" (change)="soc2Status.set($any($event.target).value)">
                 @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
-              <small>Source: AI explainability<br />{{ data.hitl_review?.soc2_auto_evidence_text || 'No AI evidence available.' }}</small>
+              @if (data.hitl_review?.soc2_auto_evidence_text) { <small>Source: AI explainability<br />{{ data.hitl_review!.soc2_auto_evidence_text }}</small> }
             </label>
             <label [class]="'vendor-review-field status-' + statusClass(iso27001Status())">
               <span>ISO 27001 Certification <i>(AI-detected)</i></span>
               <select [class]="'status-' + statusClass(iso27001Status())" [value]="iso27001Status()" [disabled]="!canWriteAssessment()" (change)="iso27001Status.set($any($event.target).value)">
                 @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
               </select>
-              <small>Source: AI explainability<br />{{ data.hitl_review?.iso27001_auto_evidence_text || 'No AI evidence available.' }}</small>
+              @if (data.hitl_review?.iso27001_auto_evidence_text) { <small>Source: AI explainability<br />{{ data.hitl_review!.iso27001_auto_evidence_text }}</small> }
             </label>
           </div>
           <label class="vendor-remarks">

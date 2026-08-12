@@ -20,6 +20,7 @@ import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.
         <p class="overview-subtitle">Complete the intake assessment and SAR triage questions below.</p>
       </div>
       <div class="overview-actions">
+        @if (requiredFieldsRemaining) { <span class="intake-missing-count" role="status">{{ requiredFieldsRemaining }} required {{ requiredFieldsRemaining === 1 ? 'field' : 'fields' }} remaining</span> }
         <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire">{{ loading ? 'Saving assessment…' : 'Save & continue' }}</button>
       </div>
     </section>
@@ -133,6 +134,7 @@ export class AssessmentComponent implements OnDestroy, OnInit {
   get technologyNameControl(): FormControl<string> { return this.questionnaireForm.controls['technologyName']; }
   get vendorNameControl(): FormControl<string> { return this.questionnaireForm.controls['vendorName']; }
   get productNameControl(): FormControl<string> { return this.questionnaireForm.controls['productName']; }
+  get requiredFieldsRemaining(): number { return Object.values(this.questionnaireForm.controls).filter(control => control.enabled && control.hasValidator(Validators.required) && control.invalid).length; }
   controlFor(q: BlankQuestion): FormControl<string> { return this.questionnaireForm.controls[q.questionId]; }
   findingsRestricted(): boolean {
     const productionQuestion = this.productionQuestion();
