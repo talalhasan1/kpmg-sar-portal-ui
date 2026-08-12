@@ -20,7 +20,7 @@ import { InherentRiskAnnexureComponent } from '../shared/inherent-risk-annexure.
         <p class="overview-subtitle">Complete the intake assessment and SAR triage questions below.</p>
       </div>
       <div class="overview-actions">
-        <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire">{{ loading ? 'Saving assessment…' : 'Save & continue' }}</button>
+        <button type="submit" form="assessment-form" class="button primary intake-submit-button" [disabled]="loading || !questionnaire">{{ loading ? 'Saving assessment…' : 'Save draft & continue' }}</button>
       </div>
     </section>
 
@@ -147,7 +147,12 @@ export class AssessmentComponent implements OnDestroy, OnInit {
   saveForm(): void { this.submitAssessment(); }
   submitAssessment(): void {
     if (!this.questionnaire) return;
-    if (this.questionnaireForm.invalid) { this.questionnaireForm.markAllAsTouched(); this.error = 'Please complete all required questions before saving.'; return; }
+    const requiredRootControls = [this.technologyNameControl, this.vendorNameControl, this.productNameControl];
+    if (requiredRootControls.some(control => !control.value.trim())) {
+      requiredRootControls.forEach(control => control.markAsTouched());
+      this.error = 'Please complete the technology, vendor, and product details before saving.';
+      return;
+    }
     this.loading = true; this.error = ''; this.success = '';
     const responses: AssessmentResponseInput[] = this.allQuestions.reduce<AssessmentResponseInput[]>((items, question) => {
       const rawValue = this.controlFor(question).value;

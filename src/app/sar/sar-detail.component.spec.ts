@@ -5,7 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
-import { AssessmentDetails, AssessmentDocument, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, ReportPreview, VendorReputationCurrentStatus, VendorReputationView } from '../api/api.models';
+import { AssessmentDetails, AssessmentDocument, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeQuestionUpdateRequest, ReportPreview, VendorReputationCurrentStatus, VendorReputationView } from '../api/api.models';
 import { SarDetailComponent } from './sar-detail.component';
 import { EntraAuthService } from '../auth/entra-auth.service';
 
@@ -37,6 +37,7 @@ class FakeSarApiService {
   getDetailsCalls = 0;
   intakeCalls = 0;
   updateQuestionCalls = 0;
+  updateQuestionPayloads: IntakeQuestionUpdateRequest[] = [];
   submitCalls = 0;
   checklistCalls = 0;
   documentCalls = 0;
@@ -56,8 +57,9 @@ class FakeSarApiService {
     return of({ checklistRunId: 'run-1', reviewId: 'review-1', status: 'accepted' as const });
   }
 
-  updateQuestionResponse() {
+  updateQuestionResponse(_assessmentId: string, _questionId: string, payload: IntakeQuestionUpdateRequest) {
     this.updateQuestionCalls += 1;
+    this.updateQuestionPayloads.push(payload);
     if (this.updateQuestionError) return throwError(() => this.updateQuestionError);
     return of({ questionId: 'question-1', selectedOptionId: null, answerValue: 'Updated answer' });
   }
@@ -165,12 +167,133 @@ describe('SarDetailComponent checklist submission polling', () => {
   it('allows the assessment owner to write in the applicable workflow states', () => {
     auth.enabled = true;
     component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(completeIntakeOverview());
 
     expect(component.canWriteAssessment()).toBeTrue();
     expect(component.canCalculateInherentRisk()).toBeTrue();
 
     component.details.set(ownedDetails('AWAITING_CHECKLIST_REVIEW', 'owner-oid'));
     expect(component.canEditChecklist()).toBeTrue();
+  });
+
+  it('allows an INTAKE_SAVED owner to edit the intake controls', () => {
+    auth.enabled = true;
+    api.intakeResponse = completeIntakeOverview();
+    fixture.detectChanges();
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    fixture.detectChanges();
+
+    expect(component.canEditIntakeDraft()).toBeTrue();
+    expect(fixture.nativeElement.querySelectorAll('select').length).toBeGreaterThan(0);
+    expect(fixture.nativeElement.querySelectorAll('textarea').length).toBeGreaterThan(0);
+    expect(fixture.nativeElement.textContent).toContain('DRAFT INTAKE');
+    expect(fixture.nativeElement.textContent).toContain('Editable draft');
+  });
+
+  it('keeps the intake read-only after leaving INTAKE_SAVED', () => {
+    auth.enabled = true;
+    api.intakeResponse = completeIntakeOverview();
+    fixture.detectChanges();
+    component.details.set(ownedDetails('COMPLETED', 'owner-oid'));
+    fixture.detectChanges();
+
+    expect(component.canEditIntakeDraft()).toBeFalse();
+    expect(fixture.nativeElement.querySelectorAll('select').length).toBe(0);
+    expect(fixture.nativeElement.querySelectorAll('textarea').length).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain('Read-only responses');
+  });
+
+  it('disables Calculate inherent risk when a required persisted answer is missing', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(incompleteIntakeOverview());
+
+    expect(component.requiredIntakeResponsesComplete()).toBeFalse();
+    expect(component.canCalculateInherentRisk()).toBeFalse();
+  });
+
+  it('disables Calculate inherent risk while a local draft differs from persisted state', () => {
+    auth.enabled = true;
+    const overview = completeIntakeOverview();
+    const textQuestion = overview.sections[0].questions[1];
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(overview);
+    component.setDraftAnswer(textQuestion.questionId, 'New local answer');
+
+    expect(component.hasUnsavedIntakeDraftChanges()).toBeTrue();
+    expect(component.canCalculateInherentRisk()).toBeFalse();
+  });
+
+  it('enables Calculate inherent risk when all required persisted answers exist', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(completeIntakeOverview());
+
+    expect(component.requiredIntakeResponsesComplete()).toBeTrue();
+    expect(component.canCalculateInherentRisk()).toBeTrue();
+  });
+
+  it('does not let an unanswered optional question block Calculate inherent risk', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(completeIntakeOverview());
+
+    expect(component.canCalculateInherentRisk()).toBeTrue();
+  });
+
+  it('does not send an audit reason in draft intake PATCH requests', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.saveAnswer(intakeQuestion());
+
+    expect(api.updateQuestionCalls).toBe(1);
+    expect(api.updateQuestionPayloads[0].reason).toBeUndefined();
+  });
+
+  it('sends only selectedOptionId for option draft autosave', () => {
+    auth.enabled = true;
+    const overview = completeIntakeOverview();
+    const question = overview.sections[0].questions[0];
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(overview);
+
+    component.saveAnswer(question);
+
+    const payload = api.updateQuestionPayloads[0];
+    expect(payload.selectedOptionId).toBe('option-1');
+    expect(Object.prototype.hasOwnProperty.call(payload, 'answerValue')).toBeFalse();
+    expect(payload.expectedWorkflowVersion).toBe(1);
+    expect(Object.prototype.hasOwnProperty.call(payload, 'reason')).toBeFalse();
+  });
+
+  it('sends only answerValue for text draft autosave', () => {
+    auth.enabled = true;
+    const question = intakeQuestion();
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.setDraftAnswer(question.questionId, 'Draft text');
+
+    component.saveAnswer(question);
+
+    const payload = api.updateQuestionPayloads[0];
+    expect(payload.answerValue).toBe('Draft text');
+    expect(Object.prototype.hasOwnProperty.call(payload, 'selectedOptionId')).toBeFalse();
+    expect(payload.expectedWorkflowVersion).toBe(1);
+    expect(Object.prototype.hasOwnProperty.call(payload, 'reason')).toBeFalse();
+  });
+
+  it('prevents a read-only user from editing or calculating the intake draft', () => {
+    auth.enabled = true;
+    const question = intakeQuestion();
+    component.details.set(ownedDetails('INTAKE_SAVED', 'different-owner'));
+    component.intake.set(completeIntakeOverview());
+
+    component.queueTextSave(question, 'blocked local edit');
+    component.saveAnswer(question);
+    component.calculateInherentRisk();
+
+    expect(Object.keys(component.questionDrafts()).length).toBe(0);
+    expect(api.updateQuestionCalls).toBe(0);
+    expect(api.calculateCalls).toBe(0);
   });
 
   it('makes a different owner and sar.admin read-only while preserving local mode writes', () => {
@@ -289,7 +412,7 @@ describe('SarDetailComponent checklist submission polling', () => {
   it('reloads intake and clears drafts and pending text saves on a 409', fakeAsync(() => {
     const question = intakeQuestion();
     api.updateQuestionError = new HttpErrorResponse({ status: 409, statusText: 'Conflict' });
-    component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 1));
+    component.details.set(assessmentDetails('INTAKE_SAVED', 1));
     component.queueTextSave(question, 'stale local draft');
 
     component.saveAnswer(question);
@@ -305,7 +428,7 @@ describe('SarDetailComponent checklist submission polling', () => {
   it('keeps the existing intake save error for non-409 responses', () => {
     const question = intakeQuestion();
     api.updateQuestionError = new HttpErrorResponse({ status: 500, statusText: 'Server Error' });
-    component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 1));
+    component.details.set(assessmentDetails('INTAKE_SAVED', 1));
 
     component.saveAnswer(question);
 
@@ -657,6 +780,62 @@ function intakeQuestion(): IntakeOverviewQuestion {
     answerValue: null,
     options: []
   } as IntakeOverviewQuestion;
+}
+
+function completeIntakeOverview(): IntakeOverview {
+  return {
+    assessmentId: 'assessment-1',
+    header: { technologyName: 'Test technology', sourceSystem: 'test', questionnaireVersion: '1' },
+    sections: [{
+      code: 'general',
+      title: 'General',
+      questions: [
+        {
+          questionId: 'required-option',
+          questionCode: 'required_option',
+          label: 'Required option',
+          answer: null,
+          responseType: 'single_select',
+          required: true,
+          riskDomain: 'general',
+          selectedOptionId: 'option-1',
+          answerValue: null,
+          options: [{ optionId: 'option-1', optionCode: 'yes', optionLabel: 'Yes', displayOrder: 1 }]
+        },
+        {
+          questionId: 'required-text',
+          questionCode: 'required_text',
+          label: 'Required text',
+          answer: null,
+          responseType: 'text',
+          required: true,
+          riskDomain: 'general',
+          selectedOptionId: null,
+          answerValue: 'Persisted answer',
+          options: []
+        },
+        {
+          questionId: 'optional-text',
+          questionCode: 'optional_text',
+          label: 'Optional text',
+          answer: null,
+          responseType: 'text',
+          required: false,
+          riskDomain: 'general',
+          selectedOptionId: null,
+          answerValue: null,
+          options: []
+        }
+      ]
+    }],
+    triage: []
+  };
+}
+
+function incompleteIntakeOverview(): IntakeOverview {
+  const overview = completeIntakeOverview();
+  overview.sections[0].questions[1].answerValue = null;
+  return overview;
 }
 
 function inherentRisk(): InherentRiskResponse {

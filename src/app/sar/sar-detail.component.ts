@@ -89,9 +89,9 @@ type InherentRiskPollingResult = AssessmentDetails | null;
             <div class="tab-content intake-overview-content">
               <div class="intake-overview-intro">
                 <div>
-                  <p class="section-kicker">SUBMITTED RESPONSES</p>
-                  <div class="intake-heading-row"><h2>Intake overview</h2><span class="read-only-chip"><span></span>Read-only responses</span></div>
-                  <p class="muted">Review the submitted business, hosting, and security context for this request.</p>
+                  <p class="section-kicker">{{ isIntakeDraft() ? 'DRAFT INTAKE' : 'SUBMITTED RESPONSES' }}</p>
+                  <div class="intake-heading-row"><h2>Intake overview</h2><span class="read-only-chip"><span></span>{{ isIntakeDraft() ? (canEditIntakeDraft() ? 'Editable draft' : 'Draft · read-only') : 'Read-only responses' }}</span></div>
+                  <p class="muted">{{ isIntakeDraft() ? 'Complete the saved draft before calculating inherent risk.' : 'Review the submitted business, hosting, and security context for this request.' }}</p>
                 </div>
                 <div class="intake-mode-actions">
                   <button type="button" class="calculate-risk-button" (click)="calculateInherentRisk()" [disabled]="!canCalculateInherentRisk()"><span aria-hidden="true">✦</span>{{ calculatingRisk() ? 'Calculating…' : 'Calculate inherent risk' }}</button>
@@ -101,7 +101,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
               @if (loadingIntake()) {
                 <div class="detail-inline-loading">
                   <span class="detail-loader"></span>
-                  Loading submitted responses…
+                  {{ isIntakeDraft() ? 'Loading draft responses…' : 'Loading submitted responses…' }}
                 </div>
               }
 
@@ -131,7 +131,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
 
                       <div class="intake-answer-grid">
                         @for (question of section.questions; track question.questionId) {
-                          <article class="intake-answer-card" [class.is-editing]="editMode()">
+                          <article class="intake-answer-card" [class.is-editing]="canEditIntakeDraft()">
                             <div class="intake-answer-question">
                               <p>{{ question.label }}</p>
                               <div>
@@ -143,7 +143,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                                 }
                               </div>
                             </div>
-                            @if (editMode()) {
+                            @if (canEditIntakeDraft()) {
                               <div class="intake-answer-editor">
                                 @if (question.options?.length) {
                                   <label [for]="'answer-' + question.questionId">Select an answer</label>
@@ -382,12 +382,10 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly vendorReputationCurrent = signal<VendorReputationCurrentStatus | null>(null);
   readonly loadingVendorReputationSummary = signal(false);
   readonly vendorReputationSummaryError = signal('');
-  readonly editingQuestionId = signal<string | null>(null);
   readonly savingQuestionId = signal<string | null>(null);
   readonly questionUpdateError = signal('');
   readonly questionUpdateSuccess = signal<string | null>(null);
   readonly questionDrafts = signal<Record<string, IntakeQuestionDraft>>({});
-  readonly editMode = signal(false);
   readonly calculatingRisk = signal(false);
   readonly sarIdCopied = signal(false);
   readonly reportPreview = signal<ReportPreview | null>(null);
@@ -417,8 +415,38 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     return !!this.auth.userId()
       && this.auth.userId() === details?.owner?.userId;
   });
+  readonly isIntakeDraft = computed(() => this.currentWorkflowState() === 'INTAKE_SAVED');
+  readonly canEditIntakeDraft = computed(() => this.canWriteAssessment() && this.isIntakeDraft());
+  readonly requiredIntakeResponsesComplete = computed(() => {
+    const overview = this.intake();
+    if (!overview) return false;
+    return [...overview.sections.flatMap(section => section.questions), ...overview.triage]
+      .filter(question => question.required)
+      .every(question => question.options?.length
+        ? !!question.selectedOptionId
+        : !!(question.answerValue?.trim() || question.answer?.trim()));
+  });
+  readonly hasUnsavedIntakeDraftChanges = computed(() => {
+    const overview = this.intake();
+    const persistedQuestions = new Map(
+      overview
+        ? [...overview.sections.flatMap(section => section.questions), ...overview.triage].map(question => [question.questionId, question])
+        : []
+    );
+    return Object.entries(this.questionDrafts()).some(([questionId, draft]) => {
+      const question = persistedQuestions.get(questionId);
+      if (!question) return true;
+      return question.options?.length
+        ? draft.selectedOptionId !== question.selectedOptionId
+        : draft.answerValue.trim() !== (question.answerValue || question.answer || '').trim();
+    });
+  });
   readonly showReadOnlyAccess = computed(() => this.auth.isEnabled() && !this.canWriteAssessment());
-  readonly canCalculateInherentRisk = computed(() => this.canWriteAssessment() && !this.calculatingRisk() && this.currentWorkflowState() === 'INTAKE_SAVED');
+  readonly canCalculateInherentRisk = computed(() => this.canWriteAssessment()
+    && this.isIntakeDraft()
+    && this.requiredIntakeResponsesComplete()
+    && !this.hasUnsavedIntakeDraftChanges()
+    && !this.calculatingRisk());
   readonly canEditChecklist = computed(() => this.canWriteAssessment() && this.currentWorkflowState() === 'AWAITING_CHECKLIST_REVIEW');
   readonly isChecklistValidationQueued = computed(() => this.currentWorkflowState() === 'CHECKLIST_VALIDATION_QUEUED');
   readonly isReportGenerationInProgress = computed(() => this.currentWorkflowState() === 'REPORT_GENERATION_IN_PROGRESS');
@@ -464,7 +492,6 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       }
     }
   }
-  toggleEditMode(): void { this.editMode.update(value => !value); }
   copySarId(): void {
     const sarId = this.details()?.sarReference;
     if (!sarId || !navigator.clipboard) return;
@@ -674,15 +701,15 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   }
   answerFor(question: IntakeOverviewQuestion): string { const option = question.options?.find((item: IntakeOverviewQuestionOption) => item.optionId === question.selectedOptionId)?.optionLabel; return question.answerValue || question.answer || option || ''; }
   draftFor(question: IntakeOverviewQuestion): IntakeQuestionDraft { return this.questionDrafts()[question.questionId] || { selectedOptionId: question.selectedOptionId, answerValue: question.answerValue || question.answer || '' }; }
-  startEdit(question: IntakeOverviewQuestion): void { this.questionUpdateError.set(''); this.questionUpdateSuccess.set(null); this.questionDrafts.update(drafts => ({ ...drafts, [question.questionId]: { selectedOptionId: question.selectedOptionId, answerValue: question.answerValue || question.answer || '' } })); this.editingQuestionId.set(question.questionId); }
-  cancelEdit(): void { this.editingQuestionId.set(null); this.questionUpdateError.set(''); }
-  setDraftOption(questionId: string, selectedOptionId: string | null): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { ...drafts[questionId], selectedOptionId } })); }
-  setDraftAnswer(questionId: string, answerValue: string): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { ...drafts[questionId], answerValue } })); }
+  setDraftOption(questionId: string, selectedOptionId: string | null): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId, answerValue: drafts[questionId]?.answerValue || '' } })); }
+  setDraftAnswer(questionId: string, answerValue: string): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId: drafts[questionId]?.selectedOptionId ?? null, answerValue } })); }
   saveOption(question: IntakeOverviewQuestion, selectedOptionId: string | null): void {
+    if (!this.canEditIntakeDraft()) return;
     this.setDraftOption(question.questionId, selectedOptionId);
     this.saveAnswer(question);
   }
   queueTextSave(question: IntakeOverviewQuestion, answerValue: string): void {
+    if (!this.canEditIntakeDraft()) return;
     this.setDraftAnswer(question.questionId, answerValue);
     const existing = this.textSaveTimers.get(question.questionId);
     if (existing) window.clearTimeout(existing);
@@ -811,11 +838,15 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     });
   }
   saveAnswer(question: IntakeOverviewQuestion): void {
+    if (!this.canEditIntakeDraft()) return;
     const assessmentId = this.assessmentId(); const workflowVersion = this.details()?.workflow?.workflowVersion; const draft = this.draftFor(question);
     if (!assessmentId || workflowVersion === null || workflowVersion === undefined) { this.questionUpdateError.set('The assessment workflow version is unavailable. Refresh the page and try again.'); return; }
     this.savingQuestionId.set(question.questionId); this.questionUpdateError.set('');
-    this.api.updateQuestionResponse(assessmentId, question.questionId, { selectedOptionId: question.options?.length ? draft.selectedOptionId : null, answerValue: question.options?.length ? null : (draft.answerValue.trim() || null), reason: 'Updated from Intake Overview', expectedWorkflowVersion: workflowVersion }).pipe(finalize(() => this.savingQuestionId.set(null))).subscribe({
-      next: (response: IntakeQuestionUpdateResponse) => { this.applyUpdatedAnswer(response); this.editingQuestionId.set(null); this.questionUpdateSuccess.set(question.questionId); this.loadDetails(); },
+    const payload = question.options?.length
+      ? { selectedOptionId: draft.selectedOptionId, expectedWorkflowVersion: workflowVersion }
+      : { answerValue: draft.answerValue.trim() || null, expectedWorkflowVersion: workflowVersion };
+    this.api.updateQuestionResponse(assessmentId, question.questionId, payload).pipe(finalize(() => this.savingQuestionId.set(null))).subscribe({
+      next: (response: IntakeQuestionUpdateResponse) => { this.applyUpdatedAnswer(response); this.questionUpdateSuccess.set(question.questionId); this.loadDetails(); },
       error: (error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 409) {
           this.textSaveTimers.forEach(timerId => window.clearTimeout(timerId));
@@ -839,6 +870,16 @@ export class SarDetailComponent implements OnDestroy, OnInit {
         return { ...question, selectedOptionId: response.selectedOptionId, answerValue: response.answerValue, answer: response.answerValue || selectedOption?.optionLabel || null };
       };
       return { ...overview, sections: overview.sections.map(section => ({ ...section, questions: section.questions.map(updateQuestion) })), triage: overview.triage.map(updateQuestion) };
+    });
+    this.questionDrafts.update(drafts => {
+      const draft = drafts[response.questionId];
+      if (!draft) return drafts;
+      const matchesPersisted = draft.selectedOptionId === response.selectedOptionId
+        && (draft.answerValue || '').trim() === (response.answerValue || '').trim();
+      if (!matchesPersisted) return drafts;
+      const next = { ...drafts };
+      delete next[response.questionId];
+      return next;
     });
   }
   private replaceChecklistItem(updatedItem: DocumentChecklistItem): void {
