@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { EntraAuthService } from './auth/entra-auth.service';
 import { Router } from '@angular/router';
@@ -22,7 +22,7 @@ import { ThemeService } from './theme.service';
         <a routerLink="/workspace">Workspace</a>
       </nav>
 
-      <div class="global-search" [class.is-open]="globalSearchOpen()">
+      <div #globalSearch class="global-search" [class.is-open]="globalSearchOpen()">
         <span aria-hidden="true">⌕</span>
         <input type="search" placeholder="Search SARs, vendors, products…" aria-label="Global SAR search" (input)="search(($any($event.target)).value)" (focus)="globalSearchOpen.set(true)" (keydown.escape)="clearSearch()" />
         @if (globalSearchLoading()) { <i class="global-search-loader"></i> }
@@ -58,6 +58,7 @@ import { ThemeService } from './theme.service';
   `
 })
 export class AppComponent implements OnDestroy {
+  @ViewChild('globalSearch') private globalSearchElement?: ElementRef<HTMLElement>;
   readonly auth = inject(EntraAuthService);
   readonly theme = inject(ThemeService);
   private readonly api = inject(SarApiService);
@@ -83,6 +84,11 @@ export class AppComponent implements OnDestroy {
   openSearchResult(result: DashboardSarRequest): void { this.clearSearch(); this.router.navigate(['/sar', result.sarId]); }
   createNewSar(): void { this.clearSearch(); this.router.navigate(['/assessment/new']); }
   signOut(): void { if (this.auth.isAuthenticated()) this.auth.signOut(); }
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target;
+    if (this.globalSearchOpen() && target instanceof Node && !this.globalSearchElement?.nativeElement.contains(target)) this.clearSearch();
+  }
   @HostListener('window:scroll')
   onWindowScroll(): void { this.showScrollTop.set(window.scrollY > 480); }
   scrollToTop(): void { window.scrollTo({ top: 0, behavior: 'smooth' }); }
