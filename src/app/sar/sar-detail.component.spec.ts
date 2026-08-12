@@ -133,7 +133,7 @@ describe('SarDetailComponent checklist submission polling', () => {
 
     tick(2000);
     expect(api.getDetailsCalls).toBe(3);
-    expect(component.canOpenReport()).toBeTrue();
+    expect(component.canOpenReportPreview()).toBeTrue();
     expect(api.submitCalls).toBe(1);
   }));
 
@@ -152,16 +152,91 @@ describe('SarDetailComponent checklist submission polling', () => {
 
     tick(2000);
     expect(api.getDetailsCalls).toBe(3);
-    expect(component.canOpenReport()).toBeTrue();
+    expect(component.canOpenReportPreview()).toBeTrue();
     expect(api.submitCalls).toBe(1);
   }));
 
-  it('requires an available report before enabling the report tab', () => {
+  it('gates report preview on workflow state and download on the final report artifact', () => {
+    component.details.set(assessmentDetails('CHECKLIST_GENERATION_IN_PROGRESS', 2));
+    fixture.detectChanges();
+    const reportTab = Array.from(fixture.nativeElement.querySelectorAll('nav button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.trim() === 'Assessment Report');
+
+    expect(component.canOpenReportPreview()).toBeFalse();
+    expect(component.canDownloadReport()).toBeFalse();
+    expect(reportTab?.disabled).toBeTrue();
+
+    component.selectTab('Assessment Report');
+    expect(component.activeTab()).toBe('Checklist');
+
+    component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 2));
+    expect(component.canOpenReportPreview()).toBeTrue();
+    expect(component.canDownloadReport()).toBeFalse();
+
     component.details.set(assessmentDetails('COMPLETED', 2, availableReport('report-stale', 'stale')));
-    expect(component.canOpenReport()).toBeFalse();
+    expect(component.canOpenReportPreview()).toBeTrue();
+    expect(component.canDownloadReport()).toBeFalse();
 
     component.details.set(assessmentDetails('COMPLETED', 2, availableReport()));
-    expect(component.canOpenReport()).toBeTrue();
+    expect(component.canOpenReportPreview()).toBeTrue();
+    expect(component.canDownloadReport()).toBeTrue();
+  });
+
+  it('enables report preview without a final report and keeps the download disabled', () => {
+    component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 2));
+
+    component.selectTab('Assessment Report');
+    fixture.detectChanges();
+
+    expect(component.activeTab()).toBe('Assessment Report');
+    expect(api.reportPreviewCalls).toBe(1);
+    expect(fixture.nativeElement.textContent).toContain('Architecture document');
+    expect(fixture.nativeElement.textContent).toContain('Not provided');
+    expect((fixture.nativeElement.querySelector('.report-download-button') as HTMLButtonElement).disabled).toBeTrue();
+  });
+
+  it('keeps report preview enabled through validation, generation, and completed states', () => {
+    [
+      'AWAITING_CHECKLIST_REVIEW',
+      'CHECKLIST_VALIDATION_QUEUED',
+      'REPORT_GENERATION_IN_PROGRESS',
+      'COMPLETED',
+      'COMPLETED_WITH_LIMITATIONS'
+    ].forEach(state => {
+      component.details.set(assessmentDetails(state, 2));
+      component.activeTab.set('Checklist');
+
+      component.selectTab('Assessment Report');
+
+      expect(component.canOpenReportPreview()).withContext(state).toBeTrue();
+      expect(component.activeTab()).withContext(state).toBe('Assessment Report');
+    });
+  });
+
+  it('renders an incomplete checklist in the early report preview', () => {
+    const preview = reportPreview();
+    preview.documentChecklist.status = 'incomplete';
+    preview.documentChecklist.summary = 'One required document is missing.';
+    preview.documentChecklist.missingRequiredCount = 1;
+    preview.documentChecklist.items = [{
+      itemId: 'item-1',
+      documentType: 'Architecture document',
+      baseVerdict: 'Required',
+      effectiveVerdict: 'Required',
+      detectedFileStatus: 'missing',
+      detectedDocumentId: null,
+      reviewerVerdict: null,
+      reviewerReason: null
+    }];
+    api.reportPreviewResponse = preview;
+    component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 2));
+
+    component.selectTab('Assessment Report');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('1 missing');
+    expect(fixture.nativeElement.textContent).toContain('One required document is missing.');
+    expect(fixture.nativeElement.textContent).toContain('Missing');
   });
 
   it('allows the assessment owner to write in the applicable workflow states', () => {
@@ -337,7 +412,7 @@ describe('SarDetailComponent checklist submission polling', () => {
     auth.enabled = true;
     component.details.set(ownedDetails('COMPLETED', 'different-owner', availableReport()));
 
-    expect(component.canOpenReport()).toBeTrue();
+    expect(component.canOpenReportPreview()).toBeTrue();
   });
 
   it('renders the persisted Vendor Reputation summary from the report preview response', () => {

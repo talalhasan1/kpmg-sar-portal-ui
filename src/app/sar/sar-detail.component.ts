@@ -76,8 +76,8 @@ type InherentRiskPollingResult = AssessmentDetails | null;
               <button
                 type="button"
                 [class.active]="activeTab() === tab"
-                [disabled]="tab === 'Assessment Report' && !canOpenReport()"
-                [attr.title]="tab === 'Assessment Report' && !canOpenReport() ? 'The assessment report is not available yet' : null"
+                [disabled]="tab === 'Assessment Report' && !canOpenReportPreview()"
+                [attr.title]="tab === 'Assessment Report' && !canOpenReportPreview() ? 'The assessment report is not available yet' : null"
                 (click)="selectTab(tab)"
               >
                 {{ tab }}
@@ -289,7 +289,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                   <div><p class="section-kicker">INITIAL SAR REPORT</p><h2>Board-ready Initial SAR Report</h2><p>Inherent Risk stage · Residual Risk is intentionally excluded.</p></div>
                   <div class="report-preview-actions">
                     <button type="button" class="report-checklist-button" (click)="showChecklistNotice.set(true)">☑ Checklist <b>{{ report.documentChecklist.missingRequiredCount }} missing</b></button>
-                    <button type="button" class="report-download-button" [disabled]="downloadingReport() || !assessment.report?.reportId" (click)="downloadReport(assessment.report?.reportId)">{{ downloadingReport() ? 'Preparing Report…' : '⇩ Download Report' }}</button>
+                    <button type="button" class="report-download-button" [disabled]="downloadingReport() || !canDownloadReport()" (click)="downloadReport(assessment.report?.reportId)">{{ downloadingReport() ? 'Preparing Report…' : '⇩ Download Report' }}</button>
                   </div>
                 </header>
                 @if (showChecklistNotice()) { <div class="report-checklist-notice">The preview currently identifies {{ report.documentChecklist.missingRequiredCount }} required missing document{{ report.documentChecklist.missingRequiredCount === 1 ? '' : 's' }}.</div> }
@@ -451,7 +451,14 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly isChecklistValidationQueued = computed(() => this.currentWorkflowState() === 'CHECKLIST_VALIDATION_QUEUED');
   readonly isReportGenerationInProgress = computed(() => this.currentWorkflowState() === 'REPORT_GENERATION_IN_PROGRESS');
   readonly isChecklistReadOnly = computed(() => this.currentWorkflowState() === 'COMPLETED' || this.currentWorkflowState() === 'COMPLETED_WITH_LIMITATIONS');
-  readonly canOpenReport = computed(() => !!this.details()?.report?.reportId && this.details()?.report?.status === 'available');
+  readonly canOpenReportPreview = computed(() => [
+    'AWAITING_CHECKLIST_REVIEW',
+    'CHECKLIST_VALIDATION_QUEUED',
+    'REPORT_GENERATION_IN_PROGRESS',
+    'COMPLETED',
+    'COMPLETED_WITH_LIMITATIONS'
+  ].includes(this.currentWorkflowState() || ''));
+  readonly canDownloadReport = computed(() => !!this.details()?.report?.reportId && this.details()?.report?.status === 'available');
   readonly vendorReputationApplicable = computed<boolean | null>(() => {
     const overview = this.intake();
     if (!overview) return null;
@@ -478,7 +485,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     this.textSaveTimers.clear();
   }
   selectTab(tab: string): void {
-    if (tab === 'Assessment Report' && !this.canOpenReport()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; }
+    if (tab === 'Assessment Report' && !this.canOpenReportPreview()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; }
     this.activeTab.set(tab);
     if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview();
     if (tab === 'Checklist') {
@@ -671,7 +678,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   checklistVerdictClass(verdict: string): string { return verdict.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
   shouldShowChecklistReason(item: DocumentChecklistItem): boolean { const draft = this.checklistDraftFor(item); return draft.selectedVerdict !== item.baseVerdict || !!draft.reason; }
   downloadReport(reportId: string | undefined): void {
-    if (!reportId) return;
+    if (!reportId || !this.canDownloadReport()) return;
     this.downloadingReport.set(true);
     this.reportPreviewError.set('');
     this.api.getReportMetadata(reportId).pipe(
