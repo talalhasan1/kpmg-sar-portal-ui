@@ -157,10 +157,9 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                                   <label [for]="'answer-' + question.questionId">Your answer</label>
                                   <textarea [id]="'answer-' + question.questionId" rows="4" [value]="draftFor(question).answerValue" (input)="queueTextSave(question, $any($event.target).value)"></textarea>
                                 }
-                                @if (questionUpdateError()) {
-                                  <p class="intake-save-error" role="alert">{{ questionUpdateError() }}</p>
+                                @if (questionUpdateError()?.questionId === question.questionId) {
+                                  <p class="intake-save-error" role="alert">{{ questionUpdateError()?.message }}</p>
                                 }
-                                <span class="intake-auto-save">{{ savingQuestionId() === question.questionId ? 'Saving…' : questionUpdateSuccess() === question.questionId ? 'Saved' : 'Changes save automatically' }}</span>
                               </div>
                             } @else {
                               <div class="intake-answer-value" [class.is-empty]="!answerFor(question)">
@@ -382,9 +381,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly vendorReputationCurrent = signal<VendorReputationCurrentStatus | null>(null);
   readonly loadingVendorReputationSummary = signal(false);
   readonly vendorReputationSummaryError = signal('');
-  readonly savingQuestionId = signal<string | null>(null);
-  readonly questionUpdateError = signal('');
-  readonly questionUpdateSuccess = signal<string | null>(null);
+  readonly questionUpdateError = signal<{ questionId: string; message: string } | null>(null);
   readonly questionDrafts = signal<Record<string, IntakeQuestionDraft>>({});
   readonly calculatingRisk = signal(false);
   readonly sarIdCopied = signal(false);
@@ -847,13 +844,19 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   saveAnswer(question: IntakeOverviewQuestion): void {
     if (!this.canEditIntakeDraft()) return;
     const assessmentId = this.assessmentId(); const workflowVersion = this.details()?.workflow?.workflowVersion; const draft = this.draftFor(question);
-    if (!assessmentId || workflowVersion === null || workflowVersion === undefined) { this.questionUpdateError.set('The assessment workflow version is unavailable. Refresh the page and try again.'); return; }
-    this.savingQuestionId.set(question.questionId); this.questionUpdateError.set('');
+    this.questionUpdateError.set(null);
+    if (!assessmentId || workflowVersion === null || workflowVersion === undefined) {
+      this.questionUpdateError.set({
+        questionId: question.questionId,
+        message: 'The assessment workflow version is unavailable. Refresh the page and try again.'
+      });
+      return;
+    }
     const payload = question.options?.length
       ? { selectedOptionId: draft.selectedOptionId, expectedWorkflowVersion: workflowVersion }
       : { answerValue: draft.answerValue.trim() || null, expectedWorkflowVersion: workflowVersion };
-    this.api.updateQuestionResponse(assessmentId, question.questionId, payload).pipe(finalize(() => this.savingQuestionId.set(null))).subscribe({
-      next: (response: IntakeQuestionUpdateResponse) => { this.applyUpdatedAnswer(response); this.questionUpdateSuccess.set(question.questionId); this.loadDetails(); },
+    this.api.updateQuestionResponse(assessmentId, question.questionId, payload).subscribe({
+      next: (response: IntakeQuestionUpdateResponse) => { this.applyUpdatedAnswer(response); this.loadDetails(); },
       error: (error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 409) {
           this.textSaveTimers.forEach(timerId => window.clearTimeout(timerId));
@@ -861,10 +864,16 @@ export class SarDetailComponent implements OnDestroy, OnInit {
           this.questionDrafts.set({});
           this.loadDetails();
           this.loadIntakeOverview();
-          this.questionUpdateError.set('This assessment changed while you were editing it. The latest responses have been reloaded. Review the current value and try again.');
+          this.questionUpdateError.set({
+            questionId: question.questionId,
+            message: 'This assessment changed while you were editing it. The latest responses have been reloaded. Review the current value and try again.'
+          });
           return;
         }
-        this.questionUpdateError.set('The answer could not be saved. Refresh the page and try again.');
+        this.questionUpdateError.set({
+          questionId: question.questionId,
+          message: 'The answer could not be saved. Refresh the page and try again.'
+        });
       }
     });
   }

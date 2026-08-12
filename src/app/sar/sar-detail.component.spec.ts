@@ -316,6 +316,72 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect(component.canCalculateInherentRisk()).toBeTrue();
   });
 
+  it('keeps Calculate disabled when a required triage response is missing', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(intakeWithTriage(null));
+
+    expect(component.requiredIntakeResponsesComplete()).toBeFalse();
+    expect(component.canCalculateInherentRisk()).toBeFalse();
+  });
+
+  it('includes persisted required triage responses and ignores unanswered optional triage questions', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(intakeWithTriage('architecture-option', true));
+
+    expect(component.requiredIntakeResponsesComplete()).toBeTrue();
+    expect(component.canCalculateInherentRisk()).toBeTrue();
+  });
+
+  it('renders triage risk domain and required metadata from the API response', () => {
+    component.details.set(assessmentDetails('INTAKE_SAVED', 1));
+    component.intake.set(intakeWithTriage(null));
+    fixture.detectChanges();
+
+    const triageCard = Array.from(fixture.nativeElement.querySelectorAll('.intake-answer-card') as NodeListOf<HTMLElement>)
+      .find(card => card.textContent?.includes('What is the estimated user base?'));
+
+    expect(triageCard).toBeDefined();
+    expect(triageCard?.textContent).toContain('Architecture');
+    expect(triageCard?.textContent).toContain('Required');
+    expect(triageCard?.textContent).not.toContain('General');
+  });
+
+  it('does not render normal autosave progress or success text', () => {
+    auth.enabled = true;
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(completeIntakeOverview());
+    fixture.detectChanges();
+
+    const editorText = fixture.nativeElement.querySelector('.intake-answer-editor')?.textContent || '';
+
+    expect(fixture.nativeElement.querySelector('.intake-auto-save')).toBeNull();
+    expect(editorText).not.toContain('Changes save automatically');
+    expect(editorText).not.toContain('Saving…');
+    expect(editorText).not.toContain('Saved');
+  });
+
+  it('shows an autosave error only under the question that failed', () => {
+    auth.enabled = true;
+    const overview = completeIntakeOverview();
+    const questionA = overview.sections[0].questions[0];
+    const questionB = overview.sections[0].questions[1];
+    api.updateQuestionError = new HttpErrorResponse({ status: 500, statusText: 'Server Error' });
+    component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
+    component.intake.set(overview);
+
+    component.saveAnswer(questionA);
+    fixture.detectChanges();
+
+    const cards = Array.from(fixture.nativeElement.querySelectorAll('.intake-answer-card') as NodeListOf<HTMLElement>);
+    const cardA = cards.find(card => card.textContent?.includes(questionA.label));
+    const cardB = cards.find(card => card.textContent?.includes(questionB.label));
+
+    expect(cardA?.querySelector('.intake-save-error')?.textContent).toContain('The answer could not be saved.');
+    expect(cardB?.querySelector('.intake-save-error')).toBeNull();
+  });
+
   it('does not send an audit reason in draft intake PATCH requests', () => {
     auth.enabled = true;
     component.details.set(ownedDetails('INTAKE_SAVED', 'owner-oid'));
@@ -497,7 +563,10 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect(api.getDetailsCalls).toBe(1);
     expect(api.intakeCalls).toBe(1);
     expect(Object.keys(component.questionDrafts()).length).toBe(0);
-    expect(component.questionUpdateError()).toBe('This assessment changed while you were editing it. The latest responses have been reloaded. Review the current value and try again.');
+    expect(component.questionUpdateError()).toEqual({
+      questionId: question.questionId,
+      message: 'This assessment changed while you were editing it. The latest responses have been reloaded. Review the current value and try again.'
+    });
   }));
 
   it('keeps the existing intake save error for non-409 responses', () => {
@@ -510,7 +579,10 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect(api.updateQuestionCalls).toBe(1);
     expect(api.getDetailsCalls).toBe(0);
     expect(api.intakeCalls).toBe(0);
-    expect(component.questionUpdateError()).toBe('The answer could not be saved. Refresh the page and try again.');
+    expect(component.questionUpdateError()).toEqual({
+      questionId: question.questionId,
+      message: 'The answer could not be saved. Refresh the page and try again.'
+    });
   });
 
   it('stops on a newer awaiting-review workflow and reloads checklist state', fakeAsync(() => {
@@ -850,11 +922,11 @@ function intakeQuestion(): IntakeOverviewQuestion {
     answer: null,
     responseType: 'text',
     required: true,
-    riskDomain: null,
+    riskDomain: 'general',
     selectedOptionId: null,
     answerValue: null,
     options: []
-  } as IntakeOverviewQuestion;
+  };
 }
 
 function completeIntakeOverview(): IntakeOverview {
@@ -911,6 +983,37 @@ function incompleteIntakeOverview(): IntakeOverview {
   const overview = completeIntakeOverview();
   overview.sections[0].questions[1].answerValue = null;
   return overview;
+}
+
+function intakeWithTriage(selectedOptionId: string | null, includeOptionalQuestion = false): IntakeOverview {
+  const overview = completeIntakeOverview();
+  const triage: IntakeOverviewQuestion[] = [{
+    questionId: 'triage-estimated-user-base',
+    questionCode: 'what_is_the_estimated_user_base',
+    label: 'What is the estimated user base?',
+    answer: null,
+    responseType: 'single_select',
+    required: true,
+    riskDomain: 'Architecture',
+    selectedOptionId,
+    answerValue: null,
+    options: [{ optionId: 'architecture-option', optionCode: 'large', optionLabel: 'Large', displayOrder: 1 }]
+  }];
+  if (includeOptionalQuestion) {
+    triage.push({
+      questionId: 'triage-optional-question',
+      questionCode: 'optional_triage_question',
+      label: 'Optional triage question',
+      answer: null,
+      responseType: 'text',
+      required: false,
+      riskDomain: 'Compliance',
+      selectedOptionId: null,
+      answerValue: null,
+      options: []
+    });
+  }
+  return { ...overview, triage };
 }
 
 function inherentRisk(): InherentRiskResponse {

@@ -30,9 +30,9 @@ export interface IntakeOverviewQuestion {
   questionCode: string;
   label: string;
   answer: string | null;
-  responseType?: string;
-  required?: boolean;
-  riskDomain?: string;
+  responseType: string;
+  required: boolean;
+  riskDomain: string;
   selectedOptionId: string | null;
   answerValue: string | null;
   options: IntakeOverviewQuestionOption[];

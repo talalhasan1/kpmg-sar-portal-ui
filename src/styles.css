@@ -3911,7 +3911,6 @@ body:has(.sar-detail-page) {
 .intake-answer-card { border-radius: 8px; box-shadow: none; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
 .intake-answer-card:hover { border-color:#b9d8e9; box-shadow:0 6px 15px rgba(31,71,97,.06); transform:translateY(-1px); }
 .intake-answer-question { min-height: auto; padding: 10px 11px 8px; }.intake-answer-question p { margin-bottom: 7px; font-size: 11px; }.intake-answer-value { padding: 10px 11px; font-size: 12px; }.intake-answer-editor { padding: 9px 11px 10px; }.intake-answer-editor textarea { min-height: 64px; }
-.intake-auto-save { display:block; margin-top:7px; color:#688294; font-size:10px; font-weight:700; }
 @media (max-width: 960px) { .intake-answer-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 700px) { .intake-mode-actions { align-items:stretch; flex-direction:column; width:100%; }.calculate-risk-button { min-height:34px; }.intake-answer-grid { grid-template-columns:1fr; } }
 
