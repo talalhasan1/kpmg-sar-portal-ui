@@ -285,7 +285,7 @@ type SortKey =
                     <strong>{{ row.vendor || "Not specified" }}</strong
                     ><small>{{ row.product }}</small>
                   </td>
-                  <td>
+                  <td class="business-owner-cell">
                     {{ row.assignedTo || "Unassigned"
                     }}<small>{{ row.category || row.access || "—" }}</small>
                   </td>

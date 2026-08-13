@@ -4027,6 +4027,13 @@ body:has(.sar-detail-page) {
 .request-list-card th:nth-child(7) { width: 9%; }
 .request-list-card th:nth-child(8) { width: 14%; }
 
+/* Keep long owner names and email addresses inside their assigned column. */
+.request-list-card .business-owner-cell {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .request-toolbar .request-search {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
