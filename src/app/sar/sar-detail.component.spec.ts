@@ -1,7 +1,7 @@
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
@@ -108,6 +108,7 @@ describe('SarDetailComponent checklist submission polling', () => {
       providers: [
         { provide: SarApiService, useValue: api },
         { provide: EntraAuthService, useValue: auth },
+        { provide: Router, useValue: { navigate: () => Promise.resolve(true), url: '/sar/assessment-1' } },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'assessment-1' }, queryParamMap: { get: () => null } } } }
       ]
     });

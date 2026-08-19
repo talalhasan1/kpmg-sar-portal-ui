@@ -1,20 +1,43 @@
-import { HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { from, switchMap, throwError } from 'rxjs';
+import { Router } from '@angular/router';
+import { catchError, from, switchMap, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { ApiErrorNotificationService } from '../api/api-error-notification.service';
 import { EntraAuthService } from './entra-auth.service';
 
 export const entraTokenInterceptor: HttpInterceptorFn = (request, next) => {
   if (!isApiRequest(request.url)) return next(request);
   const auth = inject(EntraAuthService);
-  if (!auth.isEnabled()) return next(request);
+  const router = inject(Router);
+  const apiErrorNotification = inject(ApiErrorNotificationService);
+  if (!auth.isEnabled()) {
+    return next(request).pipe(
+      catchError(error => {
+        apiErrorNotification.capture(error);
+        return throwError(() => error);
+      })
+    );
+  }
   return from(auth.acquireAccessToken()).pipe(
     switchMap(token => token
       ? next(request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }))
-      : throwError(() => new Error('Unable to acquire an access token for the API request.'))
-    )
+      : redirectToLogin(auth, router, 'Unable to acquire an access token for the API request.')
+    ),
+    catchError(error => {
+      apiErrorNotification.capture(error);
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        return redirectToLogin(auth, router, error.message);
+      }
+      return throwError(() => error);
+    })
   );
 };
+
+function redirectToLogin(auth: EntraAuthService, router: Router, message: string) {
+  auth.redirectToLogin(router.url);
+  return throwError(() => new Error(message));
+}
 
 function isApiRequest(requestUrl: string): boolean {
   const apiUrl = new URL(environment.apiBaseUrl, window.location.origin);

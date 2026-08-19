@@ -126,6 +126,15 @@ type SortKey =
           }
           <span class="filter-caret">{{ filtersOpen() ? "−" : "+" }}</span>
         </button>
+        @if (hasActiveFilters()) {
+          <button
+            class="text-link clear-filters toolbar-clear-filters"
+            type="button"
+            (click)="clearFilters()"
+          >
+            Clear
+          </button>
+        }
       </div>
 
       @if (filtersOpen()) {
@@ -171,13 +180,20 @@ type SortKey =
               "
             >
               <option value="">All assignees</option>
+              @if (selectedAssignee(); as selectedAssignee) {
+                <option [value]="selectedAssignee.userId">
+                  {{ selectedAssignee.username }}
+                </option>
+              }
               @for (
                 assignee of filterOptions().assignees;
                 track assignee.userId
               ) {
-                <option [value]="assignee.userId">
-                  {{ assignee.username }}
-                </option>
+                @if (assignee.userId !== filters().assigneeUserId) {
+                  <option [value]="assignee.userId">
+                    {{ assignee.username }}
+                  </option>
+                }
               }
             </select></label
           >
@@ -204,13 +220,6 @@ type SortKey =
               [value]="filters().toDate"
               (change)="updateFilter('toDate', $any($event.target).value)"
           /></label>
-          <button
-            class="text-link clear-filters"
-            type="button"
-            (click)="clearFilters()"
-          >
-            Clear all filters
-          </button>
         </div>
       }
 
@@ -417,6 +426,23 @@ export class WorkspaceComponent implements OnInit {
       ([key, value]) => !["page", "pageSize"].includes(key) && Boolean(value),
     ),
   );
+  readonly selectedAssignee = computed(() => {
+    const assigneeUserId = this.filters().assigneeUserId;
+    if (!assigneeUserId) return null;
+
+    const filterOption = this.filterOptions().assignees.find(
+      (assignee) => assignee.userId === assigneeUserId,
+    );
+    if (filterOption) return filterOption;
+
+    const matchingRow = this.rows().find(
+      (row) => row.assigneeUserId === assigneeUserId,
+    );
+    return {
+      userId: assigneeUserId,
+      username: matchingRow?.assignedTo || 'Selected assignee',
+    };
+  });
 
   ngOnInit(): void {
     // The request register is the primary content, so never wait for cards or filter metadata.

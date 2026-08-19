@@ -2,6 +2,8 @@ export const environment = {
   production: true,
   apiBaseUrl: 'https://20.175.199.172/gateway',
   enableEntraAuth: true,
+  // Automatically sign out after this period without user activity.
+  idleSessionTimeoutMs: 2 * 60 * 60 * 1000,
   msal: {
     clientId: 'd342cf9b-0765-49c2-9fb6-656e6ea09699',
     authority: 'https://login.microsoftonline.com/a9dd7f54-ea8c-4fbb-a848-35b12343b9a7',

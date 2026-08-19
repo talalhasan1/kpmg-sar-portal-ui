@@ -215,6 +215,7 @@ export interface AssessmentDocument {
 
 export interface AssessmentDocumentList { documents: AssessmentDocument[]; }
 export type ChecklistVerdict = 'Required' | 'Recommended' | 'N/A';
+export type ChecklistOverride = ChecklistVerdict | 'Not selected';
 export interface DocumentChecklistItem {
   itemId: string;
   documentType: string;

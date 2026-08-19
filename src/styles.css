@@ -2229,6 +2229,13 @@ body:has(.workspace-heading) {
   margin-left: 0;
   font-size: 17px;
 }
+.request-toolbar .toolbar-clear-filters {
+  align-self: center;
+  padding: 0;
+  color: #416880;
+  font: 700 11px "DM Sans";
+  white-space: nowrap;
+}
 .filter-panel {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 13px;
@@ -3866,6 +3873,10 @@ body:has(.sar-detail-page) {
 .back-button:hover { border-color:#75bce3; background:#e9f6fd; box-shadow:0 5px 13px rgba(33,122,177,.12); color:#0b5d9c; transform:translateX(-2px); }
 .back-button:focus-visible { outline:3px solid rgba(37,143,203,.28); outline-offset:2px; }
 
+.api-error-alert { display:flex; align-items:center; justify-content:space-between; gap:16px; max-width:1240px; margin:12px auto 0; padding:11px 14px; border:1px solid #e4aaaa; border-radius:8px; background:#fff3f3; color:#8d2727; font-size:13px; font-weight:600; }
+.api-error-alert button { width:24px; height:24px; padding:0; border:0; border-radius:5px; background:transparent; color:inherit; font-size:20px; line-height:1; cursor:pointer; }
+.api-error-alert button:hover { background:rgba(141,39,39,.1); }
+
 /* The initials control is an account action, so make the sign-out result explicit before click. */
 .avatar.sign-out-avatar { position:relative; }
 .avatar.sign-out-avatar::after { position:absolute; z-index:30; top:calc(100% + 9px); right:0; padding:7px 9px; border-radius:6px; background:#143b5b; box-shadow:0 7px 16px rgba(9,45,72,.2); color:#fff; content:attr(data-tooltip); font:700 11px 'DM Sans',sans-serif; letter-spacing:.1px; opacity:0; pointer-events:none; transform:translateY(-3px); transition:opacity .16s ease,transform .16s ease; white-space:nowrap; }
@@ -4474,7 +4485,7 @@ body:has(.sar-detail-page) {
 .report-risk-overview { display:grid; justify-items:center; gap:7px; padding:10px 0 18px; text-align:center; }.report-risk-overview p { margin:0; color:#637b8f; font-size:10px; letter-spacing:1px; }.report-risk-overview span { color:#5e7488; font-size:11px; }
 .report-risk-level { font:800 36px Manrope,sans-serif; }.report-risk-level.risk-high { color:#e43838; }.report-risk-level.risk-medium { color:#b77800; }.report-risk-level.risk-low { color:#147a4b; }
 .report-section > p { margin:0; color:#4e687e; font-size:12px; line-height:1.65; }.report-field-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 28px; }.report-field-grid div,.report-narrative { display:grid; gap:5px; }.report-field-grid span,.report-narrative > span { color:#637c91; font-size:10px; }.report-field-grid strong { color:#183653; font-size:12px; line-height:1.45; }.report-narrative { margin-top:18px; }.report-narrative p { margin:0; color:#506a80; font-size:12px; line-height:1.6; }
-.report-checklist-items { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:16px; }.report-checklist-item { display:grid; gap:5px; padding:11px; border:1px solid #dce6ed; border-radius:7px; }.report-checklist-item strong { color:#294962; font-size:12px; }.report-checklist-item span { color:#9b690e; font-size:11px; font-weight:700; }.report-checklist-item small { color:#c23e3a; font-size:10px; font-weight:700; }.report-checklist-item.available { border-color:#b8dfc9; }.report-checklist-item.available small { color:#147a4b; }
+.report-checklist-items { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:16px; }.report-checklist-item { display:grid; gap:5px; padding:11px; border:1px solid #dce6ed; border-radius:7px; }.report-checklist-item strong { color:#294962; font-size:12px; }.report-checklist-item span { color:#9b690e; font-size:11px; font-weight:700; }.report-checklist-item small { color:#c23e3a; font-size:10px; font-weight:700; }.report-checklist-item.available { border-color:#b8dfc9; }.report-checklist-item.available small,.report-checklist-item.uploaded small { color:#147a4b; }
 .report-limitations { display:grid; gap:6px; padding:15px 28px; border-top:1px solid #f0d2d2; background:#fff7f7; color:#a53f3d; font-size:11px; }.report-limitations strong { font-size:12px; }
 @media (max-width:700px) { .report-preview-header { align-items:stretch; flex-direction:column; padding:18px; }.report-preview-actions { flex-wrap:wrap; }.report-document { margin:12px; }.report-document-title,.report-section { padding:20px 16px; }.report-document-title h1 { font-size:22px; }.report-field-grid,.report-checklist-items { grid-template-columns:1fr; } }
 

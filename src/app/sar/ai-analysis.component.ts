@@ -29,7 +29,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
     <main class="ai-analysis-page">
       <header class="ai-analysis-header">
         <div class="ai-title-block">
-          <a class="back-button" [routerLink]="['/sar', assessmentId()]">&larr; Back to assessment</a>
+          <button type="button" class="back-button" (click)="backToAssessment()">&larr; Back to assessment</button>
           <p class="ai-kicker">AI-ASSISTED RISK REVIEW</p>
           <h1>AI Analysis</h1>
           <p>{{ sortedQuestions().length }} evaluated questions with live re-scoring · AI Explainability</p>
@@ -267,6 +267,17 @@ export class AiAnalysisComponent implements OnInit {
   }
 
   riskCount(band: string): number { return this.questions().filter(question => question.localRiskBand === band).length; }
+  backToAssessment(): void {
+    const returnUrl = history.state?.['returnUrl'];
+    if (typeof returnUrl === 'string' && returnUrl.startsWith('/')) {
+      void this.router.navigateByUrl(returnUrl, { replaceUrl: true });
+      return;
+    }
+    void this.router.navigate(['/sar', this.assessmentId()], {
+      queryParams: { tab: 'inherent-risk' },
+      replaceUrl: true,
+    });
+  }
   requiresRemarks(question: AnalysisQuestion): boolean { return this.changedQuestionIds().has(question.questionId) && !question.localRemarks.trim(); }
   readableRisk(value: string): string { return value.charAt(0).toUpperCase() + value.slice(1); }
   isCompletedRunStatus(status: string | null | undefined): boolean { return status === 'completed' || status === 'completed_with_limitations'; }

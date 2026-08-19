@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription, Subject, defaultIfEmpty, filter, finalize, forkJoin, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
@@ -31,7 +31,7 @@ interface DisplayEvidence {
     <main class="vendor-report-page">
       <header class="vendor-report-header">
         <div>
-          <a class="back-button" [routerLink]="['/sar', assessmentId()]">← Back to assessment</a>
+          <button type="button" class="back-button" (click)="backToAssessment()">← Back to assessment</button>
           <p class="vendor-kicker">VENDOR INTELLIGENCE</p>
           <h1>Vendor reputation</h1>
           <p>Reputation intelligence and evidence review for {{ report()?.vendor_name || 'this vendor' }}.</p>
@@ -173,6 +173,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   private readonly api = inject(SarApiService);
   private readonly auth = inject(EntraAuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroy$ = new Subject<void>();
   private pollingSubscription: Subscription | null = null;
   private isDestroyed = false;
@@ -245,6 +246,18 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   }
 
   jumpToHitl(): void { document.getElementById('hitl-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+
+  backToAssessment(): void {
+    const returnUrl = history.state?.['returnUrl'];
+    if (typeof returnUrl === 'string' && returnUrl.startsWith('/')) {
+      void this.router.navigateByUrl(returnUrl, { replaceUrl: true });
+      return;
+    }
+    void this.router.navigate(['/sar', this.assessmentId()], {
+      queryParams: { tab: 'inherent-risk' },
+      replaceUrl: true,
+    });
+  }
 
   loadReport(): void {
     const assessmentId = this.assessmentId();

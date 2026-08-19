@@ -4,6 +4,7 @@ import { EntraAuthService } from './auth/entra-auth.service';
 import { Router } from '@angular/router';
 import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap, takeUntil, tap } from 'rxjs';
 import { SarApiService } from './api/sar-api.service';
+import { ApiErrorNotificationService } from './api/api-error-notification.service';
 import { DashboardSarRequest } from './api/api.models';
 import { ThemeService } from './theme.service';
 
@@ -48,6 +49,13 @@ import { ThemeService } from './theme.service';
       <button class="avatar" type="button" [class.sign-out-avatar]="auth.isAuthenticated()" [attr.aria-label]="auth.isAuthenticated() ? 'Sign out' : 'Developer session'" [attr.data-tooltip]="auth.isAuthenticated() ? 'Sign out' : null" [title]="auth.isAuthenticated() ? 'Sign out' : 'Developer session'" (click)="signOut()">{{ auth.isAuthenticated() ? auth.userInitials() : 'DV' }}</button>
     </header>
 
+    @if (apiErrorNotification.message()) {
+      <div class="api-error-alert" role="alert">
+        <span>{{ apiErrorNotification.message() }}</span>
+        <button type="button" aria-label="Dismiss error" (click)="apiErrorNotification.clear()">×</button>
+      </div>
+    }
+
     <main>
       <router-outlet />
     </main>
@@ -62,6 +70,7 @@ export class AppComponent implements OnDestroy {
   readonly auth = inject(EntraAuthService);
   readonly theme = inject(ThemeService);
   private readonly api = inject(SarApiService);
+  readonly apiErrorNotification = inject(ApiErrorNotificationService);
   private readonly router = inject(Router);
   private readonly searchTerms = new Subject<string>();
   private readonly destroyed = new Subject<void>();

@@ -1,4 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { AccountInfo, PublicClientApplication } from '@azure/msal-browser';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
@@ -10,7 +11,12 @@ type Claims = Record<string, unknown>;
 @Injectable({ providedIn: 'root' })
 export class EntraAuthService {
   private readonly api = inject(SarApiService);
+  private readonly router = inject(Router);
   private readonly enabled = environment.enableEntraAuth;
+  private readonly idleSessionTimeoutMs = environment.idleSessionTimeoutMs;
+  private readonly sessionActivityEvents = ['click', 'keydown', 'pointerdown', 'scroll', 'touchstart'] as const;
+  private idleSessionTimer: ReturnType<typeof window.setTimeout> | null = null;
+  private sessionEnding = false;
   private readonly configured = this.enabled && Boolean(environment.msal.clientId && environment.msal.authority);
   private readonly client = this.configured ? new PublicClientApplication({
     auth: {
@@ -52,6 +58,7 @@ export class EntraAuthService {
     const account = result?.account || this.client.getActiveAccount() || this.client.getAllAccounts()[0] || null;
     if (account) this.client.setActiveAccount(account);
     this.account.set(account);
+    if (account) this.startIdleSessionTimeout();
     this.ready.set(true);
   }
 
@@ -78,6 +85,65 @@ export class EntraAuthService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Ends the application and Entra session after token renewal or API
+   * authentication fails, then returns the user to sign-in.
+   */
+  redirectToLogin(returnUrl: string): void {
+    if (!this.enabled) return;
+    void this.endSession(returnUrl);
+  }
+
+  private startIdleSessionTimeout(): void {
+    this.stopIdleSessionTimeout();
+    this.sessionEnding = false;
+    for (const event of this.sessionActivityEvents) {
+      window.addEventListener(event, this.resetIdleSessionTimeout, { passive: true });
+    }
+    this.resetIdleSessionTimeout();
+  }
+
+  private stopIdleSessionTimeout(): void {
+    if (this.idleSessionTimer !== null) {
+      window.clearTimeout(this.idleSessionTimer);
+      this.idleSessionTimer = null;
+    }
+    for (const event of this.sessionActivityEvents) {
+      window.removeEventListener(event, this.resetIdleSessionTimeout);
+    }
+  }
+
+  private readonly resetIdleSessionTimeout = (): void => {
+    if (this.idleSessionTimer !== null) window.clearTimeout(this.idleSessionTimer);
+    this.idleSessionTimer = window.setTimeout(() => {
+      void this.endSession(this.router.url);
+    }, this.idleSessionTimeoutMs);
+  };
+
+  private async endSession(returnUrl: string): Promise<void> {
+    if (this.sessionEnding) return;
+    this.sessionEnding = true;
+    this.stopIdleSessionTimeout();
+
+    const account = this.account();
+    this.account.set(null);
+    this.profile.set(null);
+    this.client?.setActiveAccount(null);
+    sessionStorage.setItem('sar.auth.returnUrl', returnUrl);
+
+    if (this.client && account) {
+      try {
+        await this.client.logoutRedirect({
+          account,
+          postLogoutRedirectUri: `${window.location.origin}/login`
+        });
+      } catch {
+        // Fall through to the application's login route if the Entra sign-out redirect cannot start.
+      }
+    }
+    void this.router.navigate(['/login'], { queryParams: { returnUrl } });
   }
 
   canCreateSar(): boolean { return this.enabled || this.profile()?.permissions.canCreateSar === true; }

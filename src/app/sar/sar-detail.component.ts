@@ -1,11 +1,11 @@
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subject, Subscription, defaultIfEmpty, filter, finalize, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
-import { AssessmentDetails, AssessmentDocument, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview, VendorReputationCurrentStatus, VendorReputationView } from '../api/api.models';
+import { AssessmentDetails, AssessmentDocument, ChecklistOverride, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview, VendorReputationCurrentStatus, VendorReputationView } from '../api/api.models';
 import { EntraAuthService } from '../auth/entra-auth.service';
 
 interface IntakeQuestionDraft {
@@ -13,7 +13,7 @@ interface IntakeQuestionDraft {
   answerValue: string;
 }
 interface ChecklistItemDraft {
-  selectedVerdict: ChecklistVerdict;
+  selectedVerdict: ChecklistOverride;
   reason: string;
 }
 
@@ -197,7 +197,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                   <div class="inherent-summary-section">
                     <div class="inherent-summary-title">
                       <p>QUALITATIVE INHERENT RISK</p>
-                      <a [routerLink]="['/sar', assessmentId(), 'ai-analysis']">AI Analysis Breakdown — Review &amp; Adjust Risk →</a>
+                      <a [routerLink]="['/sar', assessmentId(), 'ai-analysis']" [state]="{ returnUrl: currentUrl() }">AI Analysis Breakdown — Review &amp; Adjust Risk →</a>
                     </div>
                     <div class="inherent-risk-result">
                       <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(riskAnalysis.inherentRisk.level)">
@@ -215,7 +215,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                   <div class="inherent-summary-section vendor-reputation-summary">
                     <div class="inherent-summary-title">
                       <p>VENDOR REPUTATION</p>
-                      <a [routerLink]="['/sar', assessmentId(), 'vendor-reputation']">Vendor Reputation Breakdown — Review &amp; Add Sources →</a>
+                      <a [routerLink]="['/sar', assessmentId(), 'vendor-reputation']" [state]="{ returnUrl: currentUrl() }">Vendor Reputation Breakdown — Review &amp; Add Sources →</a>
                     </div>
                       @if (loadingVendorReputationSummary() && !vendorReputationView()) {
                         <div class="inherent-risk-result"><strong>Vendor Reputation Assessment Pending</strong></div>
@@ -317,7 +317,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                 <section class="checklist-table-wrap" aria-label="Document checklist review">
                   <table class="checklist-table">
                     <colgroup><col class="checklist-col-document" /><col class="checklist-col-verdict" /><col class="checklist-col-file" /><col class="checklist-col-override" /><col class="checklist-col-upload" /></colgroup>
-                    <thead><tr><th>Document</th><th>AI verdict</th><th>Detected file</th><th>HITL override</th><th>Upload</th></tr></thead>
+                    <thead><tr><th>Document</th><th>Verdict</th><th>Detected file</th><th>HITL override</th><th>Upload</th></tr></thead>
                     <tbody>
                       @for (item of currentChecklist.items; track item.itemId) {
                         <tr [class.is-missing]="isChecklistItemMissing(item)">
@@ -369,6 +369,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   private readonly api = inject(SarApiService);
   private readonly auth = inject(EntraAuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroy$ = new Subject<void>();
   private readonly textSaveTimers = new Map<string, number>();
   private vendorReputationPollingSubscription: Subscription | null = null;
@@ -400,7 +401,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly submittingChecklistReview = signal(false);
   readonly checklistItemError = signal<string | null>(null);
   readonly checklistDrafts = signal<Record<string, ChecklistItemDraft>>({});
-  readonly checklistVerdicts: ChecklistVerdict[] = ['Required', 'Recommended', 'N/A'];
+  readonly checklistVerdicts: ChecklistOverride[] = ['Not selected', 'Required', 'Recommended', 'N/A'];
   readonly checklistError = signal('');
   readonly checklistNotice = signal('');
   readonly checklistSuccess = signal('');
@@ -490,6 +491,12 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   selectTab(tab: string): void {
     if (tab === 'Assessment Report' && !this.canOpenReportPreview()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; }
     this.activeTab.set(tab);
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: tab === 'Inherent Risk' ? 'inherent-risk' : null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
     if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview();
     if (tab === 'Checklist') {
       if (this.details()?.documentChecklist) {
@@ -679,7 +686,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   matchingDocument(item: DocumentChecklistItem): AssessmentDocument | undefined { return this.documents().find(document => document.system_document_type === item.documentType); }
   supportsChecklistUpload(_item: DocumentChecklistItem): boolean { return true; }
   checklistVerdictClass(verdict: string): string { return verdict.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
-  shouldShowChecklistReason(item: DocumentChecklistItem): boolean { const draft = this.checklistDraftFor(item); return draft.selectedVerdict !== item.baseVerdict || !!draft.reason; }
+  shouldShowChecklistReason(item: DocumentChecklistItem): boolean { const draft = this.checklistDraftFor(item); return (draft.selectedVerdict !== 'Not selected' && draft.selectedVerdict !== item.baseVerdict) || !!draft.reason; }
   downloadReport(reportId: string | undefined): void {
     if (!reportId || !this.canDownloadReport()) return;
     this.downloadingReport.set(true);
@@ -717,6 +724,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       : question.selectedOptionId;
     return { selectedOptionId, answerValue: draft?.answerValue ?? question.answerValue ?? question.answer ?? '' };
   }
+  currentUrl(): string { return this.router.url; }
   selectedOptionIdFor(question: IntakeOverviewQuestion): string | null {
     return this.draftFor(question).selectedOptionId;
   }
@@ -764,25 +772,27 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   }
   checklistDraftFor(item: DocumentChecklistItem): ChecklistItemDraft {
     return this.checklistDrafts()[item.itemId] || {
-      selectedVerdict: (item.reviewerVerdict || item.baseVerdict) as ChecklistVerdict,
+      selectedVerdict: (item.reviewerVerdict || 'Not selected') as ChecklistOverride,
       reason: item.reviewerReason || ''
     };
   }
   setChecklistVerdict(itemId: string, selectedVerdict: string): void {
     this.checklistDrafts.update(drafts => ({
       ...drafts,
-      [itemId]: { ...(drafts[itemId] || { selectedVerdict: 'Required' as ChecklistVerdict, reason: '' }), selectedVerdict: selectedVerdict as ChecklistVerdict }
+      [itemId]: { ...(drafts[itemId] || { selectedVerdict: 'Not selected' as ChecklistOverride, reason: '' }), selectedVerdict: selectedVerdict as ChecklistOverride }
     }));
   }
   setChecklistReason(itemId: string, reason: string): void {
     this.checklistDrafts.update(drafts => ({
       ...drafts,
-      [itemId]: { ...(drafts[itemId] || { selectedVerdict: 'Required' as ChecklistVerdict, reason: '' }), reason }
+      [itemId]: { ...(drafts[itemId] || { selectedVerdict: 'Not selected' as ChecklistOverride, reason: '' }), reason }
     }));
   }
   isChecklistItemDirty(item: DocumentChecklistItem): boolean {
     const draft = this.checklistDraftFor(item);
-    const desiredReviewerVerdict = draft.selectedVerdict === item.baseVerdict ? null : draft.selectedVerdict;
+    const desiredReviewerVerdict = draft.selectedVerdict === 'Not selected' || draft.selectedVerdict === item.baseVerdict
+      ? null
+      : draft.selectedVerdict;
     const desiredReason = desiredReviewerVerdict ? draft.reason.trim() : null;
     return desiredReviewerVerdict !== item.reviewerVerdict || desiredReason !== (item.reviewerReason || null);
   }
@@ -790,7 +800,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     if (!this.canEditChecklist() || this.savingChecklistItemId() === item.itemId || this.submittingChecklistReview()) return false;
     if (!this.isChecklistItemDirty(item)) return false;
     const draft = this.checklistDraftFor(item);
-    return draft.selectedVerdict === item.baseVerdict || !!draft.reason.trim();
+    return draft.selectedVerdict === 'Not selected' || draft.selectedVerdict === item.baseVerdict || !!draft.reason.trim();
   }
   saveChecklistItemReview(item: DocumentChecklistItem): void {
     if (!this.canActOnAssessment()) return;
@@ -799,14 +809,15 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     if (!assessmentId) return;
     const draft = this.checklistDraftFor(item);
     const selectedVerdict = draft.selectedVerdict;
-    const isBaseVerdict = selectedVerdict === item.baseVerdict;
+    const isBaseVerdict = selectedVerdict === 'Not selected' || selectedVerdict === item.baseVerdict;
+    const reviewerVerdict: ChecklistVerdict | null = isBaseVerdict ? null : selectedVerdict;
     this.savingChecklistItemId.set(item.itemId);
     this.checklistItemError.set(null);
     this.checklistError.set('');
     this.checklistSuccess.set('');
     this.api.createDocumentChecklistItemReview(assessmentId, item.itemId, isBaseVerdict
       ? { reviewer_verdict: null, reason: null }
-      : { reviewer_verdict: selectedVerdict, reason: draft.reason.trim() }
+      : { reviewer_verdict: reviewerVerdict, reason: draft.reason.trim() }
     ).pipe(finalize(() => this.savingChecklistItemId.set(null))).subscribe({
       next: updatedItem => {
         this.replaceChecklistItem(updatedItem);
