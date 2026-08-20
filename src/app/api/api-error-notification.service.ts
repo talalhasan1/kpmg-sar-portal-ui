@@ -4,9 +4,13 @@ import { Injectable, signal } from '@angular/core';
 @Injectable({ providedIn: 'root' })
 export class ApiErrorNotificationService {
   readonly message = signal('');
+  private preserveOnNextNavigation = false;
+  private navigationInProgress = false;
 
-  capture(error: unknown): void {
+  capture(error: unknown, preserveOnNextNavigation = false): void {
     if (!(error instanceof HttpErrorResponse)) return;
+
+    this.preserveOnNextNavigation = preserveOnNextNavigation;
 
     const detail = error.error?.detail;
     if (typeof detail === 'string' && detail.trim()) {
@@ -21,4 +25,16 @@ export class ApiErrorNotificationService {
   }
 
   clear(): void { this.message.set(''); }
+
+  clearForNavigation(): void {
+    this.navigationInProgress = true;
+    if (this.preserveOnNextNavigation) {
+      this.preserveOnNextNavigation = false;
+      return;
+    }
+    this.clear();
+  }
+
+  finishNavigation(): void { this.navigationInProgress = false; }
+  canDisplayForCurrentRoute(): boolean { return !this.navigationInProgress; }
 }

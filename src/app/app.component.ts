@@ -1,8 +1,8 @@
 import { Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, RouterLink, RouterOutlet } from '@angular/router';
 import { EntraAuthService } from './auth/entra-auth.service';
 import { Router } from '@angular/router';
-import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap, takeUntil, tap } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, filter, of, switchMap, takeUntil, tap } from 'rxjs';
 import { SarApiService } from './api/sar-api.service';
 import { ApiErrorNotificationService } from './api/api-error-notification.service';
 import { DashboardSarRequest } from './api/api.models';
@@ -81,6 +81,15 @@ export class AppComponent implements OnDestroy {
   readonly globalSearchQuery = signal('');
   readonly showScrollTop = signal(false);
   constructor() {
+    this.router.events.pipe(
+      filter(event => event instanceof NavigationStart),
+      takeUntil(this.destroyed)
+    ).subscribe(() => this.apiErrorNotification.clearForNavigation());
+    this.router.events.pipe(
+      filter(event => event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError),
+      takeUntil(this.destroyed)
+    ).subscribe(() => this.apiErrorNotification.finishNavigation());
+
     this.searchTerms.pipe(
       debounceTime(260), distinctUntilChanged(),
       tap(() => { this.globalSearchLoading.set(true); this.globalSearchError.set(''); this.globalSearchOpen.set(true); }),

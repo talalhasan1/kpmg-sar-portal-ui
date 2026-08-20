@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { catchError, defaultIfEmpty, filter, finalize, of, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
@@ -24,7 +24,7 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
 @Component({
   selector: 'sar-ai-analysis',
   standalone: true,
-  imports: [CommonModule, RouterLink, InherentRiskAnnexureComponent],
+  imports: [CommonModule, InherentRiskAnnexureComponent],
   template: `
     <main class="ai-analysis-page">
       <header class="ai-analysis-header">

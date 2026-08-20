@@ -11,10 +11,11 @@ export const entraTokenInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(EntraAuthService);
   const router = inject(Router);
   const apiErrorNotification = inject(ApiErrorNotificationService);
+  const requestRoutePath = routePath(router.url);
   if (!auth.isEnabled()) {
     return next(request).pipe(
       catchError(error => {
-        apiErrorNotification.capture(error);
+        if (apiErrorNotification.canDisplayForCurrentRoute() && requestRoutePath === routePath(router.url)) apiErrorNotification.capture(error);
         return throwError(() => error);
       })
     );
@@ -25,8 +26,11 @@ export const entraTokenInterceptor: HttpInterceptorFn = (request, next) => {
       : redirectToLogin(auth, router, 'Unable to acquire an access token for the API request.')
     ),
     catchError(error => {
-      apiErrorNotification.capture(error);
-      if (error instanceof HttpErrorResponse && error.status === 401) {
+      const isUnauthorized = error instanceof HttpErrorResponse && error.status === 401;
+      if (apiErrorNotification.canDisplayForCurrentRoute() && requestRoutePath === routePath(router.url)) {
+        apiErrorNotification.capture(error, isUnauthorized);
+      }
+      if (isUnauthorized) {
         return redirectToLogin(auth, router, error.message);
       }
       return throwError(() => error);
@@ -37,6 +41,10 @@ export const entraTokenInterceptor: HttpInterceptorFn = (request, next) => {
 function redirectToLogin(auth: EntraAuthService, router: Router, message: string) {
   auth.redirectToLogin(router.url);
   return throwError(() => new Error(message));
+}
+
+function routePath(url: string): string {
+  return url.split(/[?#]/, 1)[0];
 }
 
 function isApiRequest(requestUrl: string): boolean {

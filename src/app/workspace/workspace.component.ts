@@ -145,8 +145,13 @@ type SortKey =
               (change)="updateFilter('vendor', $any($event.target).value)"
             >
               <option value="">All vendors</option>
+              @if (selectedVendor(); as selectedVendor) {
+                <option [value]="selectedVendor">{{ selectedVendor }}</option>
+              }
               @for (vendor of filterOptions().vendors; track vendor) {
-                <option [value]="vendor">{{ vendor }}</option>
+                @if (vendor !== filters().vendor) {
+                  <option [value]="vendor">{{ vendor }}</option>
+                }
               }
             </select></label
           >
@@ -156,8 +161,13 @@ type SortKey =
               (change)="updateFilter('product', $any($event.target).value)"
             >
               <option value="">All products</option>
+              @if (selectedProduct(); as selectedProduct) {
+                <option [value]="selectedProduct">{{ selectedProduct }}</option>
+              }
               @for (product of filterOptions().products; track product) {
-                <option [value]="product">{{ product }}</option>
+                @if (product !== filters().product) {
+                  <option [value]="product">{{ product }}</option>
+                }
               }
             </select></label
           >
@@ -167,8 +177,13 @@ type SortKey =
               (change)="updateFilter('status', $any($event.target).value)"
             >
               <option value="">All statuses</option>
+              @if (selectedStatus(); as selectedStatus) {
+                <option [value]="selectedStatus.value">{{ selectedStatus.label }}</option>
+              }
               @for (status of filterOptions().statuses; track status.value) {
-                <option [value]="status.value">{{ status.label }}</option>
+                @if (status.value !== filters().status) {
+                  <option [value]="status.value">{{ status.label }}</option>
+                }
               }
             </select></label
           >
@@ -203,8 +218,13 @@ type SortKey =
               (change)="updateFilter('risk', $any($event.target).value)"
             >
               <option value="">All risk levels</option>
+              @if (selectedRisk(); as selectedRisk) {
+                <option [value]="selectedRisk.value">{{ selectedRisk.label }}</option>
+              }
               @for (risk of filterOptions().risks; track risk.value) {
-                <option [value]="risk.value">{{ risk.label }}</option>
+                @if (risk.value !== filters().risk) {
+                  <option [value]="risk.value">{{ risk.label }}</option>
+                }
               }
             </select></label
           >
@@ -426,6 +446,20 @@ export class WorkspaceComponent implements OnInit {
       ([key, value]) => !["page", "pageSize"].includes(key) && Boolean(value),
     ),
   );
+  readonly selectedVendor = computed(() => this.filters().vendor || null);
+  readonly selectedProduct = computed(() => this.filters().product || null);
+  readonly selectedStatus = computed(() => {
+    const value = this.filters().status;
+    if (!value) return null;
+    return this.filterOptions().statuses.find((status) => status.value === value)
+      ?? { value, label: this.formatStatus(value) };
+  });
+  readonly selectedRisk = computed(() => {
+    const value = this.filters().risk;
+    if (!value) return null;
+    return this.filterOptions().risks.find((risk) => risk.value === value)
+      ?? { value, label: this.formatRisk(value) };
+  });
   readonly selectedAssignee = computed(() => {
     const assigneeUserId = this.filters().assigneeUserId;
     if (!assigneeUserId) return null;
