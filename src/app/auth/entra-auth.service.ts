@@ -6,8 +6,6 @@ import { environment } from '../../environments/environment';
 import { CurrentUserProfile } from '../api/api.models';
 import { SarApiService } from '../api/sar-api.service';
 
-type Claims = Record<string, unknown>;
-
 @Injectable({ providedIn: 'root' })
 export class EntraAuthService {
   private readonly api = inject(SarApiService);
@@ -31,8 +29,8 @@ export class EntraAuthService {
   readonly account = signal<AccountInfo | null>(null);
   readonly profile = signal<CurrentUserProfile | null>(null);
   readonly profileError = signal('');
-  readonly roles = computed(() => this.enabled ? this.claimRoles(this.account()) : this.profile()?.role ? [this.profile()!.role] : []);
-  readonly userId = computed(() => this.enabled ? this.claimUserId(this.account()) : this.profile()?.userId || null);
+  readonly roles = computed(() => this.profile()?.role ? [this.profile()!.role] : []);
+  readonly userId = computed(() => this.profile()?.userId || null);
   readonly isAdmin = computed(() => this.roles().includes('sar.admin'));
   readonly isAuthenticated = computed(() => this.enabled ? !!this.account() : !!this.profile());
   readonly isEnabled = () => this.enabled;
@@ -43,12 +41,7 @@ export class EntraAuthService {
   async initialize(): Promise<void> {
     if (this.ready()) return;
     if (!this.enabled) {
-      try {
-        this.profile.set(await firstValueFrom(this.api.getCurrentUser()));
-      } catch {
-        this.profile.set(null);
-        this.profileError.set('Your user profile could not be loaded. Actions are unavailable until it can be retrieved.');
-      }
+      await this.loadCurrentUserProfile();
       this.ready.set(true);
       return;
     }
@@ -58,7 +51,10 @@ export class EntraAuthService {
     const account = result?.account || this.client.getActiveAccount() || this.client.getAllAccounts()[0] || null;
     if (account) this.client.setActiveAccount(account);
     this.account.set(account);
-    if (account) this.startIdleSessionTimeout();
+    if (account) {
+      this.startIdleSessionTimeout();
+      await this.loadCurrentUserProfile();
+    }
     this.ready.set(true);
   }
 
@@ -146,18 +142,18 @@ export class EntraAuthService {
     void this.router.navigate(['/login'], { queryParams: { returnUrl } });
   }
 
-  canCreateSar(): boolean { return this.enabled || this.profile()?.permissions.canCreateSar === true; }
-  canViewAllSars(): boolean { return this.enabled || this.profile()?.permissions.canViewAllSars === true; }
-  canEditOwnedSar(): boolean { return this.enabled || this.profile()?.permissions.canEditOwnedSar === true; }
-  canActOnOwnedSar(): boolean { return this.enabled || this.profile()?.permissions.canActOnOwnedSar === true; }
+  canCreateSar(): boolean { return this.profile()?.permissions.canCreateSar === true; }
+  canViewAllSars(): boolean { return this.profile()?.permissions.canViewAllSars === true; }
+  canEditOwnedSar(): boolean { return this.profile()?.permissions.canEditOwnedSar === true; }
+  canActOnOwnedSar(): boolean { return this.profile()?.permissions.canActOnOwnedSar === true; }
 
-  private claimRoles(account: AccountInfo | null): string[] {
-    const roles = (account?.idTokenClaims as Claims | undefined)?.['roles'];
-    return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string') : [];
-  }
-
-  private claimUserId(account: AccountInfo | null): string | null {
-    const userId = (account?.idTokenClaims as Claims | undefined)?.['oid'];
-    return typeof userId === 'string' && userId.trim() ? userId : null;
+  private async loadCurrentUserProfile(): Promise<void> {
+    try {
+      this.profile.set(await firstValueFrom(this.api.getCurrentUser()));
+      this.profileError.set('');
+    } catch {
+      this.profile.set(null);
+      this.profileError.set('Your user profile could not be loaded. Actions are unavailable until it can be retrieved.');
+    }
   }
 }

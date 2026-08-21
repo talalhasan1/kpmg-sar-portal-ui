@@ -2243,6 +2243,8 @@ body:has(.workspace-heading) {
   border-color: rgba(217, 229, 238, 0.9);
   background: rgba(237, 247, 253, 0.56);
 }
+.filter-quick-view { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 11px; border:1px solid #bcd9ea; border-radius:8px; background:#f2f9fd; color:#37637f; font-size:11px; }
+.filter-quick-view strong { color:#1769aa; }.filter-quick-view button { padding:0; border:0; background:transparent; color:#1769aa; font:700 11px 'DM Sans',sans-serif; cursor:pointer; text-decoration:underline; }
 .filter-panel label {
   color: #627589;
   font-size: 10px;

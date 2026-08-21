@@ -139,14 +139,20 @@ type SortKey =
 
       @if (filtersOpen()) {
         <div class="filter-panel">
+          @if (summaryBucketLabel()) {
+            <div class="filter-quick-view" role="status">
+              <span>Quick view: <strong>{{ summaryBucketLabel() }}</strong></span>
+              <button type="button" (click)="clearFilters()">Clear</button>
+            </div>
+          }
           <label
             >Vendor<select
-              [value]="filters().vendor"
+              [value]="filters().vendor || ''"
               (change)="updateFilter('vendor', $any($event.target).value)"
             >
               <option value="">All vendors</option>
               @if (selectedVendor(); as selectedVendor) {
-                <option [value]="selectedVendor">{{ selectedVendor }}</option>
+                <option [value]="selectedVendor" [selected]="true">{{ selectedVendor }}</option>
               }
               @for (vendor of filterOptions().vendors; track vendor) {
                 @if (vendor !== filters().vendor) {
@@ -157,12 +163,12 @@ type SortKey =
           >
           <label
             >Product<select
-              [value]="filters().product"
+              [value]="filters().product || ''"
               (change)="updateFilter('product', $any($event.target).value)"
             >
               <option value="">All products</option>
               @if (selectedProduct(); as selectedProduct) {
-                <option [value]="selectedProduct">{{ selectedProduct }}</option>
+                <option [value]="selectedProduct" [selected]="true">{{ selectedProduct }}</option>
               }
               @for (product of filterOptions().products; track product) {
                 @if (product !== filters().product) {
@@ -173,12 +179,12 @@ type SortKey =
           >
           <label
             >Status<select
-              [value]="filters().status"
+              [value]="filters().status || ''"
               (change)="updateFilter('status', $any($event.target).value)"
             >
               <option value="">All statuses</option>
               @if (selectedStatus(); as selectedStatus) {
-                <option [value]="selectedStatus.value">{{ selectedStatus.label }}</option>
+                <option [value]="selectedStatus.value" [selected]="true">{{ selectedStatus.label }}</option>
               }
               @for (status of filterOptions().statuses; track status.value) {
                 @if (status.value !== filters().status) {
@@ -189,14 +195,14 @@ type SortKey =
           >
           <label
             >Assignee<select
-              [value]="filters().assigneeUserId"
+              [value]="filters().assigneeUserId || ''"
               (change)="
                 updateFilter('assigneeUserId', $any($event.target).value)
               "
             >
               <option value="">All assignees</option>
               @if (selectedAssignee(); as selectedAssignee) {
-                <option [value]="selectedAssignee.userId">
+                <option [value]="selectedAssignee.userId" [selected]="true">
                   {{ selectedAssignee.username }}
                 </option>
               }
@@ -214,12 +220,12 @@ type SortKey =
           >
           <label
             >Risk<select
-              [value]="filters().risk"
+              [value]="filters().risk || ''"
               (change)="updateFilter('risk', $any($event.target).value)"
             >
               <option value="">All risk levels</option>
               @if (selectedRisk(); as selectedRisk) {
-                <option [value]="selectedRisk.value">{{ selectedRisk.label }}</option>
+                <option [value]="selectedRisk.value" [selected]="true">{{ selectedRisk.label }}</option>
               }
               @for (risk of filterOptions().risks; track risk.value) {
                 @if (risk.value !== filters().risk) {
@@ -231,13 +237,13 @@ type SortKey =
           <label
             >From date<input
               type="date"
-              [value]="filters().fromDate"
+              [value]="filters().fromDate || ''"
               (change)="updateFilter('fromDate', $any($event.target).value)"
           /></label>
           <label
             >To date<input
               type="date"
-              [value]="filters().toDate"
+              [value]="filters().toDate || ''"
               (change)="updateFilter('toDate', $any($event.target).value)"
           /></label>
         </div>
@@ -387,6 +393,7 @@ export class WorkspaceComponent implements OnInit {
   readonly auth = inject(EntraAuthService);
   private readonly router = inject(Router);
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  private requestVersion = 0;
 
   readonly loading = signal(false);
   readonly error = signal("");
@@ -446,6 +453,15 @@ export class WorkspaceComponent implements OnInit {
       ([key, value]) => !["page", "pageSize"].includes(key) && Boolean(value),
     ),
   );
+  readonly summaryBucketLabel = computed(() => {
+    switch (this.filters().summaryBucket) {
+      case 'pending': return 'Pending';
+      case 'assigned_to_me': return 'Assigned to me';
+      case 'high_risk': return 'High risk';
+      case 'completed_this_month': return 'Completed this month';
+      default: return '';
+    }
+  });
   readonly selectedVendor = computed(() => this.filters().vendor || null);
   readonly selectedProduct = computed(() => this.filters().product || null);
   readonly selectedStatus = computed(() => {
@@ -507,7 +523,7 @@ export class WorkspaceComponent implements OnInit {
     );
   }
   updateFilter(key: keyof DashboardSarRequestFilters, value: string): void {
-    this.updateFilters({ [key]: value || undefined, summaryBucket: undefined, page: 1 });
+    this.updateFilters({ [key]: value.trim(), summaryBucket: undefined, page: 1 });
   }
   setStatus(status: DashboardStatus): void {
     this.filtersOpen.set(true);
@@ -607,6 +623,7 @@ export class WorkspaceComponent implements OnInit {
     this.loadRequests();
   }
   private loadRequests(refreshSummary = false): void {
+    const requestVersion = ++this.requestVersion;
     this.loading.set(true);
     this.error.set("");
     if (refreshSummary)
@@ -615,9 +632,12 @@ export class WorkspaceComponent implements OnInit {
         .subscribe({ next: (summary) => this.summary.set(summary) });
     this.api
       .getDashboardSarRequests(this.filters())
-      .pipe(finalize(() => this.loading.set(false)))
+      .pipe(finalize(() => {
+        if (requestVersion === this.requestVersion) this.loading.set(false);
+      }))
       .subscribe({
         next: (page) => {
+          if (requestVersion !== this.requestVersion) return;
           this.rows.set(page.items ?? []);
           this.totalRecords.set(page.totalRecords);
           this.totalPages.set(Math.max(page.totalPages, 1));
@@ -625,6 +645,7 @@ export class WorkspaceComponent implements OnInit {
             this.filters.update((filters) => ({ ...filters, page: page.page }));
         },
         error: () => {
+          if (requestVersion !== this.requestVersion) return;
           this.rows.set([]);
           this.totalRecords.set(0);
           this.totalPages.set(1);
