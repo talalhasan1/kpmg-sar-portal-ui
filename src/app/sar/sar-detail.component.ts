@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subject, Subscription, defaultIfEmpty, filter, finalize, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
-import { AssessmentDetails, AssessmentDocument, ChecklistOverride, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview, VendorReputationCurrentStatus, VendorReputationView } from '../api/api.models';
+import { AssessmentDetails, AssessmentDocument, ChecklistOverride, ChecklistVerdict, DocumentChecklist, DocumentChecklistItem, InherentRiskResponse, IntakeOverview, IntakeOverviewQuestion, IntakeOverviewQuestionOption, IntakeOverviewSection, IntakeQuestionUpdateResponse, ReportPreview, VendorReputationCurrentStatus, VendorReputationSummaryResponse } from '../api/api.models';
 import { EntraAuthService } from '../auth/entra-auth.service';
 
 interface IntakeQuestionDraft {
@@ -217,10 +217,10 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                       <p>VENDOR REPUTATION</p>
                       <a [routerLink]="['/sar', assessmentId(), 'vendor-reputation']" [state]="{ returnUrl: currentUrl() }">Vendor Reputation Breakdown — Review &amp; Add Sources →</a>
                     </div>
-                      @if (loadingVendorReputationSummary() && !vendorReputationView()) {
+                      @if (loadingVendorReputationSummary() && !vendorReputationSummary()) {
                         <div class="inherent-risk-result"><strong>Vendor Reputation Assessment Pending</strong></div>
                         <p class="inherent-supporting-text" id="vendor-reputation">Vendor reputation analysis is being prepared.</p>
-                      } @else if (vendorReputationView()?.overallAssessment; as overallAssessment) {
+                      } @else if (vendorReputationSummary()?.overallAssessment; as overallAssessment) {
                       <div class="inherent-risk-result">
                         <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(overallAssessment.riskBand)">
                           {{ readableStatus(overallAssessment.riskBand) }}
@@ -228,6 +228,10 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                         <strong>{{ readableStatus(overallAssessment.riskBand) }} Risk Vendor</strong>
                       </div>
                       <p class="inherent-supporting-text" id="vendor-reputation">{{ overallAssessment.riskRationale }}</p>
+                      <p class="inherent-supporting-text">{{ overallAssessment.signalCounts.positive }} positive &middot; {{ overallAssessment.signalCounts.neutral }} neutral &middot; {{ overallAssessment.signalCounts.negative }} negative</p>
+                      @if (vendorReputationSummary()?.certifications; as certifications) { <div class="vendor-summary-certifications"><span>SOC 2 Type II <strong>{{ certifications.soc2TypeIi.effectiveStatus }}</strong></span><span>ISO 27001 <strong>{{ certifications.iso27001.effectiveStatus }}</strong></span></div> }
+                      @if (overallAssessment.otherSourcesRiskBand) { <p class="inherent-supporting-text"><strong>Other source risk</strong><br />{{ readableStatus(overallAssessment.otherSourcesRiskBand) }}</p> }
+                      @if (overallAssessment.overallRiskPolicyVersion) { <p class="inherent-supporting-text"><strong>Risk policy</strong><br />{{ overallAssessment.overallRiskPolicyVersion }}</p> }
                     } @else if (vendorReputationCurrent()?.status === 'failed') {
                       <div class="inherent-risk-result"><strong>Vendor Reputation Unavailable</strong></div>
                       <p class="inherent-supporting-text" id="vendor-reputation">{{ vendorReputationCurrent()?.error_summary || 'Vendor reputation analysis is unavailable.' }}</p>
@@ -378,7 +382,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   readonly details = signal<AssessmentDetails | null>(null);
   readonly intake = signal<IntakeOverview | null>(null);
   readonly inherentRisk = signal<InherentRiskResponse | null>(null);
-  readonly vendorReputationView = signal<VendorReputationView | null>(null);
+  readonly vendorReputationSummary = signal<VendorReputationSummaryResponse | null>(null);
   readonly vendorReputationCurrent = signal<VendorReputationCurrentStatus | null>(null);
   readonly loadingVendorReputationSummary = signal(false);
   readonly vendorReputationSummaryError = signal('');
@@ -550,7 +554,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     this.loadingVendorReputationSummary.set(true);
     this.vendorReputationSummaryError.set('');
     this.vendorReputationCurrent.set(null);
-    this.vendorReputationView.set(null);
+    this.vendorReputationSummary.set(null);
     this.api.getVendorReputationCurrent(assessmentId).pipe(takeUntil(this.destroy$)).subscribe({
       next: current => {
         this.vendorReputationCurrent.set(current);
@@ -559,7 +563,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
           return;
         }
         if (this.isVendorReputationReadableStatus(current.status) && current.job_id) {
-          this.loadVendorReputationView(current.job_id);
+          this.loadVendorReputationSummaryByJob(current.job_id);
           return;
         }
         this.loadingVendorReputationSummary.set(false);
@@ -589,7 +593,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
           return;
         }
         if (this.isVendorReputationReadableStatus(current.status) && current.job_id) {
-          this.loadVendorReputationView(current.job_id);
+          this.loadVendorReputationSummaryByJob(current.job_id);
           return;
         }
         this.loadingVendorReputationSummary.set(false);
@@ -604,12 +608,12 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       complete: () => this.vendorReputationPollingSubscription = null
     });
   }
-  private loadVendorReputationView(jobId: string): void {
-    this.api.getVendorReputationView(jobId).pipe(
+  private loadVendorReputationSummaryByJob(jobId: string): void {
+    this.api.getVendorReputationSummary(jobId).pipe(
       takeUntil(this.destroy$),
       finalize(() => this.loadingVendorReputationSummary.set(false))
     ).subscribe({
-      next: view => this.vendorReputationView.set(view),
+      next: summary => this.vendorReputationSummary.set(summary),
       error: () => this.vendorReputationSummaryError.set('Vendor reputation summary could not be loaded.')
     });
   }

@@ -336,6 +336,28 @@ export interface VendorReputationCurrentStatus {
   error_summary?: string | null;
 }
 
+export type VendorCertificationStatus = 'Available' | 'Under NDA' | 'Not Available' | 'Unknown';
+export type VendorCertificationResolvedFrom = 'reviewer_override' | 'reviewer_supplied' | 'agent_discovered';
+
+export interface VendorReputationCertificationResolution {
+  autoStatus: VendorCertificationStatus;
+  autoEvidenceText: string | null;
+  autoConfidence: string | null;
+  reviewerSuppliedStatus: VendorCertificationStatus | null;
+  reviewerSuppliedEvidenceText: string | null;
+  reviewerSuppliedConfidence: string | null;
+  reviewerSuppliedLimitations: unknown[];
+  reviewerStatus: VendorCertificationStatus | null;
+  effectiveStatus: VendorCertificationStatus;
+  effectiveResolvedFrom: VendorCertificationResolvedFrom;
+  effectiveLimitations: unknown[];
+}
+
+export interface VendorReputationCertifications {
+  soc2TypeIi?: VendorReputationCertificationResolution;
+  iso27001?: VendorReputationCertificationResolution;
+}
+
 export interface VendorReputationSignalCounts {
   positive: number;
   neutral: number;
@@ -348,6 +370,13 @@ export interface VendorReputationOverallAssessment {
   aiSummary: string;
   signalCounts: VendorReputationSignalCounts;
   generatedAt: string;
+  otherSourcesRiskBand: 'low' | 'medium' | 'high' | 'not_assessed' | null;
+  overallRiskPolicyVersion: string | null;
+}
+
+export interface VendorReputationSummaryResponse {
+  overallAssessment: VendorReputationOverallAssessment | null;
+  certifications: VendorReputationCertifications | null;
 }
 
 export interface VendorReputationRow {
@@ -382,14 +411,16 @@ export interface VendorReputationEvidenceItem {
 
 export interface VendorReputationHitlReview {
   trust_center_url?: string | null;
-  soc2_auto_status: string;
+  soc2_auto_status: VendorCertificationStatus;
   soc2_auto_evidence_text?: string | null;
-  soc2_reviewer_status?: string | null;
-  iso27001_auto_status: string;
+  soc2_reviewer_status?: VendorCertificationStatus | null;
+  iso27001_auto_status: VendorCertificationStatus;
   iso27001_auto_evidence_text?: string | null;
-  iso27001_reviewer_status?: string | null;
+  iso27001_reviewer_status?: VendorCertificationStatus | null;
   reviewer_remarks?: string | null;
   review_status: string;
+  soc2TypeIi: VendorReputationCertificationResolution;
+  iso27001: VendorReputationCertificationResolution;
 }
 
 export interface VendorReputationView {
@@ -407,7 +438,24 @@ export interface VendorReputationView {
   evidence_items?: VendorReputationEvidenceItem[];
   hitl_review?: VendorReputationHitlReview | null;
   overallAssessment?: VendorReputationOverallAssessment | null;
+  certifications?: VendorReputationCertifications | null;
 }
+
+export interface VerifyTrustCenterResponse {
+  assessment_id: string;
+  job_id: string;
+  request_id: string;
+  status: string;
+  review_status: string;
+}
+
+export interface SubmitVendorHitlReviewRequest {
+  soc2_reviewer_status: VendorCertificationStatus | null;
+  iso27001_reviewer_status: VendorCertificationStatus | null;
+  reviewer_remarks: string | null;
+}
+
+export interface SubmitVendorHitlReviewResponse extends VerifyTrustCenterResponse {}
 
 export interface VendorReputationLiveEvidenceItem {
   id: string;
