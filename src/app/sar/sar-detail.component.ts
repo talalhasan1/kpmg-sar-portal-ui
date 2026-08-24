@@ -227,11 +227,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                         </span>
                         <strong>{{ readableStatus(overallAssessment.riskBand) }} Risk Vendor</strong>
                       </div>
-                      <p class="inherent-supporting-text" id="vendor-reputation">{{ overallAssessment.riskRationale }}</p>
-                      <p class="inherent-supporting-text">{{ overallAssessment.signalCounts.positive }} positive &middot; {{ overallAssessment.signalCounts.neutral }} neutral &middot; {{ overallAssessment.signalCounts.negative }} negative</p>
-                      @if (vendorReputationSummary()?.certifications; as certifications) { <div class="vendor-summary-certifications"><span>SOC 2 Type II <strong>{{ certifications.soc2TypeIi.effectiveStatus }}</strong></span><span>ISO 27001 <strong>{{ certifications.iso27001.effectiveStatus }}</strong></span></div> }
-                      @if (overallAssessment.otherSourcesRiskBand) { <p class="inherent-supporting-text"><strong>Other source risk</strong><br />{{ readableStatus(overallAssessment.otherSourcesRiskBand) }}</p> }
-                      @if (overallAssessment.overallRiskPolicyVersion) { <p class="inherent-supporting-text"><strong>Risk policy</strong><br />{{ overallAssessment.overallRiskPolicyVersion }}</p> }
+                      @if (vendorReputationSummary()?.certifications; as certifications) { <div class="vendor-summary-certifications"><strong [class]="'certification-status certification-status-wide ' + certificationStatusClass(certifications.soc2TypeIi.effectiveStatus)">SOC 2 Type II &middot; {{ certifications.soc2TypeIi.effectiveStatus }}</strong><strong [class]="'certification-status certification-status-wide ' + certificationStatusClass(certifications.iso27001.effectiveStatus)">ISO 27001 &middot; {{ certifications.iso27001.effectiveStatus }}</strong></div> }
                     } @else if (vendorReputationCurrent()?.status === 'failed') {
                       <div class="inherent-risk-result"><strong>Vendor Reputation Unavailable</strong></div>
                       <p class="inherent-supporting-text" id="vendor-reputation">{{ vendorReputationCurrent()?.error_summary || 'Vendor reputation analysis is unavailable.' }}</p>
@@ -1057,6 +1053,9 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       || value === 'completed' || value === 'completed_with_limitations'
       ? 'Completed'
       : this.readableStatus(value);
+  }
+  certificationStatusClass(value: string | null | undefined): string {
+    return `status-${(value || 'unknown').toLowerCase().replaceAll(' ', '-')}`;
   }
   readableVendorReputationStatus(value: string | null | undefined): string {
     const normalized = value?.toLowerCase();
