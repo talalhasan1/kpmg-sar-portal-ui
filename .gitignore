@@ -16,3 +16,6 @@ out-tsc/
 
 # Local reference uploads
 upload/
+
+# Microsoft Office temporary lock files
+~$*.docx
