@@ -4524,3 +4524,115 @@ body:has(.sar-detail-page) {
 .report-checklist-item::before { position:absolute; top:0; left:0; width:100%; height:3px; content:''; border-radius:9px 9px 0 0; background:#dd9d31; }.report-checklist-item.available::before { background:#27a276; }
 .report-limitations { padding:17px 30px; }
 @media (max-width:700px) { .report-preview-header { padding:18px; }.report-document-title { padding:34px 16px 18px; }.report-document-title h1 { font-size:24px; }.report-document-meta { justify-content:flex-start; gap:7px 12px; }.report-section { padding:20px 16px; }.report-risk-overview { padding:14px; } }
+
+
+/* Vendor Reputation V1 certification review */
+.vendor-certification-tags, .vendor-summary-certifications { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+.vendor-certification-tags > span, .vendor-summary-certifications > span { display:inline-flex; align-items:center; gap:8px; color:#526476; font-size:12px; }
+.certification-status { display:inline-block; padding:3px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+.status-available { background:#e5f6ed; color:#126b45; }
+.status-under-nda { background:#e8f2fc; color:#1769aa; }
+.status-not-available { background:#fce9e9; color:#ae3434; }
+.status-unknown, .status-missing { background:#fff4d6; color:#9b6500; }
+.vendor-trust-urls { display:grid; gap:10px; margin:18px 0; }
+.vendor-trust-urls > span { font-weight:700; }
+.vendor-url-row, .vendor-url-actions { display:flex; gap:10px; align-items:center; }
+.vendor-url-row input { flex:1; min-width:0; }
+.vendor-secondary-button { padding:8px 11px; border:1px solid #b9cad8; border-radius:6px; background:#fff; color:#234d70; cursor:pointer; font:600 12px "DM Sans", sans-serif; }
+.vendor-certification-details { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; }
+.vendor-certification-detail { padding:16px; border:1px solid #d8e2eb; border-radius:8px; background:#fbfdff; }
+.vendor-certification-detail h3 { margin:0 0 12px; font-size:15px; }
+.vendor-certification-detail dl { display:grid; grid-template-columns:1fr 1.25fr; gap:7px 12px; margin:0 0 14px; font-size:12px; }
+.vendor-certification-detail dt { color:#607286; font-weight:600; }
+.vendor-certification-detail dd { margin:0; overflow-wrap:anywhere; }
+.vendor-certification-detail label { display:grid; gap:6px; font-size:12px; font-weight:700; }
+.vendor-limitations { margin:0 0 12px; color:#875a19; font-size:12px; line-height:1.4; }
+@media (max-width: 700px) { .vendor-certification-details { grid-template-columns:1fr; } .vendor-url-row, .vendor-url-actions { align-items:stretch; flex-direction:column; } }
+
+
+/* Simplified Vendor Reputation V1 presentation */
+.vendor-summary-certifications { gap:14px; margin-top:10px; }
+.vendor-summary-certifications > span { gap:7px; font-weight:600; }
+.vendor-summary-certifications .certification-status { border:1px solid transparent; }
+.vendor-certification-details { margin:0 20px 18px; }
+.vendor-hitl-card .vendor-trust-urls { margin:18px 20px; }
+.vendor-hitl-card .vendor-remarks { display:grid; gap:7px; margin:0 20px 20px; }
+.vendor-certification-detail { padding:18px; }
+.vendor-certification-detail h3 { padding-bottom:11px; border-bottom:1px solid #dce7ee; }
+.vendor-effective-status { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
+.vendor-effective-status > span { color:#607286; font-size:12px; font-weight:700; }
+.vendor-effective-status small { color:#6a8296; font-size:11px; }
+@media (max-width: 700px) { .vendor-certification-details, .vendor-hitl-card .vendor-trust-urls, .vendor-hitl-card .vendor-remarks { margin-left:14px; margin-right:14px; } }
+
+
+/* Inherent Risk: compact combined certification badges */
+.vendor-summary-certifications { gap:8px; }
+.vendor-summary-certifications .certification-status-wide { padding:5px 9px; border:1px solid currentColor; border-radius:6px; font-size:11px; line-height:1; }
+
+
+/* Vendor Reputation header action alignment */
+.vendor-header-actions { display:flex; align-items:stretch; justify-content:flex-end; gap:10px; }
+.vendor-header-actions .vendor-hitl-jump,
+.vendor-header-actions .vendor-report-status { box-sizing:border-box; min-height:54px; }
+.vendor-header-actions .vendor-hitl-jump { justify-content:center; padding:0 15px; border-radius:9px; }
+.vendor-header-actions .vendor-report-status { min-width:116px; align-content:center; justify-items:center; padding:9px 14px; border-radius:9px; }
+@media (max-width:700px) { .vendor-header-actions { width:100%; }.vendor-header-actions .vendor-hitl-jump, .vendor-header-actions .vendor-report-status { flex:1; } }
+
+
+/* Dark theme: Vendor Reputation V1 surfaces, controls, and certification chips */
+:root[data-theme='dark'] .certification-status { filter:none !important; text-shadow:none; }
+:root[data-theme='dark'] .certification-status.status-available { background:#123d2e !important; border-color:#2b8a63 !important; color:#8bf0bd !important; }
+:root[data-theme='dark'] .certification-status.status-not-available { background:#45262b !important; border-color:#b85b62 !important; color:#ffb8ba !important; }
+:root[data-theme='dark'] .certification-status.status-unknown,
+:root[data-theme='dark'] .certification-status.status-missing { background:#493914 !important; border-color:#b98a25 !important; color:#ffdc7b !important; }
+:root[data-theme='dark'] .certification-status.status-under-nda { background:#173c59 !important; border-color:#438bb7 !important; color:#9fddff !important; }
+:root[data-theme='dark'] .vendor-summary-certifications .certification-status { color:inherit !important; }
+:root[data-theme='dark'] .vendor-summary-certifications .certification-status.status-available { color:#8bf0bd !important; }
+:root[data-theme='dark'] .vendor-summary-certifications .certification-status.status-not-available { color:#ffb8ba !important; }
+:root[data-theme='dark'] .vendor-summary-certifications .certification-status.status-unknown,
+:root[data-theme='dark'] .vendor-summary-certifications .certification-status.status-missing { color:#ffdc7b !important; }
+:root[data-theme='dark'] .vendor-summary-certifications .certification-status.status-under-nda { color:#9fddff !important; }
+:root[data-theme='dark'] .vendor-certification-detail { background:#10283a !important; border-color:#315b73 !important; color:#d9ebf5 !important; box-shadow:none !important; }
+:root[data-theme='dark'] .vendor-certification-detail h3 { border-color:#315b73 !important; color:#eef8fc !important; }
+:root[data-theme='dark'] .vendor-certification-detail label > span,
+:root[data-theme='dark'] .vendor-effective-status > span { color:#bfd5e3 !important; }
+:root[data-theme='dark'] .vendor-effective-status small { color:#8fb2c7 !important; }
+:root[data-theme='dark'] .vendor-hitl-card .vendor-trust-urls > span,
+:root[data-theme='dark'] .vendor-hitl-card .vendor-trust-urls small,
+:root[data-theme='dark'] .vendor-hitl-card .vendor-remarks small { color:#b7cfdd !important; }
+:root[data-theme='dark'] .vendor-hitl-card input,
+:root[data-theme='dark'] .vendor-hitl-card select,
+:root[data-theme='dark'] .vendor-hitl-card textarea { background:#0b2130 !important; border-color:#3c6680 !important; color:#e7f5fb !important; }
+:root[data-theme='dark'] .vendor-hitl-card select:disabled { background:#17384c !important; color:#d5e9f4 !important; opacity:.82 !important; }
+:root[data-theme='dark'] .vendor-hitl-card .vendor-secondary-button { border-color:#4e7c96 !important; background:#16384d !important; color:#a8ddf5 !important; }
+
+/* Dark theme: Workspace SAR request workflow chips */
+:root[data-theme='dark'] .request-list-card .badge { filter:none !important; border:1px solid transparent; font-weight:700; }
+:root[data-theme='dark'] .request-list-card .badge.status-received { background:#17384f !important; border-color:#38749b !important; color:#9edaff !important; }
+:root[data-theme='dark'] .request-list-card .badge.status-processing { background:#173b59 !important; border-color:#3f86ba !important; color:#9cdbff !important; }
+:root[data-theme='dark'] .request-list-card .badge.status-awaiting_review { background:#493914 !important; border-color:#b98a25 !important; color:#ffdc7b !important; }
+:root[data-theme='dark'] .request-list-card .badge.status-completed,
+:root[data-theme='dark'] .request-list-card .badge.status-completed_with_limitations { background:#123d2e !important; border-color:#2b8a63 !important; color:#8bf0bd !important; }
+:root[data-theme='dark'] .request-list-card .badge.status-failed,
+:root[data-theme='dark'] .request-list-card .badge.status-cancelled { background:#45262b !important; border-color:#b85b62 !important; color:#ffb8ba !important; }
+
+
+/* Vendor Reputation report: compact HITL action and unified certification chips */
+.vendor-certification-tags { gap:8px; margin-top:11px; }
+.vendor-certification-tags .certification-status-wide { padding:5px 9px; border:1px solid currentColor; border-radius:6px; font-size:11px; line-height:1; }
+.vendor-header-actions .vendor-hitl-jump { width:110px; min-height:54px; padding:7px 10px; border-color:#e7bc65; background:linear-gradient(135deg,#fff9ed,#fff2d8); box-shadow:0 4px 10px rgba(181,125,18,.12); color:#a76800; text-align:left; white-space:normal; }
+.vendor-header-actions .vendor-hitl-jump:hover:not(.is-inactive) { border-color:#cf951f; background:#fff0cf; box-shadow:0 6px 14px rgba(181,125,18,.18); }
+.vendor-header-actions .vendor-hitl-jump .vendor-hitl-icon { flex:none; font-size:14px; line-height:1; }
+.vendor-header-actions .vendor-hitl-jump .vendor-hitl-label { max-width:47px; line-height:1.05; }
+.vendor-header-actions .vendor-hitl-jump small { flex-basis:100%; margin-left:20px; color:#9b6c18; font-size:8px; line-height:1; text-transform:uppercase; }
+:root[data-theme='dark'] .vendor-header-actions .vendor-hitl-jump { border-color:#85641e !important; background:linear-gradient(135deg,#3e3115,#2f2715) !important; box-shadow:none !important; color:#ffda7c !important; }
+:root[data-theme='dark'] .vendor-header-actions .vendor-hitl-jump:hover:not(.is-inactive) { border-color:#d4a83b !important; background:#4c3b18 !important; color:#fff0bb !important; }
+:root[data-theme='dark'] .vendor-header-actions .vendor-hitl-jump small { color:#e7be61 !important; }
+@media (max-width:700px) { .vendor-header-actions .vendor-hitl-jump { width:auto; }.vendor-header-actions .vendor-hitl-jump .vendor-hitl-label { max-width:none; } }
+
+
+/* Review HITL: explicit two-row button layout */
+.vendor-header-actions .vendor-hitl-jump { display:grid; grid-template-columns:14px minmax(0, 1fr); grid-template-rows:1fr 1fr; column-gap:5px; row-gap:0; align-items:center; justify-content:start; }
+.vendor-header-actions .vendor-hitl-jump .vendor-hitl-icon { grid-column:1; grid-row:1; }
+.vendor-header-actions .vendor-hitl-jump .vendor-hitl-label { grid-column:2; grid-row:1; max-width:none; }
+.vendor-header-actions .vendor-hitl-jump small { grid-column:2; grid-row:2; margin:0; align-self:start; }

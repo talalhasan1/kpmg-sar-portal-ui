@@ -31,6 +31,10 @@ import {
   ReportPreview,
   VendorReputationCurrentStatus,
   VendorReputationLiveEvidence,
+  VendorReputationSummaryResponse,
+  VerifyTrustCenterResponse,
+  SubmitVendorHitlReviewRequest,
+  SubmitVendorHitlReviewResponse,
   VendorReputationView
 } from './api.models';
 
@@ -86,9 +90,10 @@ export class SarApiService {
     );
   }
 
-  getVendorReputationCurrent(assessmentId: string): Observable<VendorReputationCurrentStatus> {
+  getVendorReputationCurrent(assessmentId: string, requestId?: string): Observable<VendorReputationCurrentStatus> {
     return this.http.get<VendorReputationCurrentStatus>(
-      `${this.baseUrl}/api/v1/assessments/${assessmentId}/vendor-reputation/current`
+      `${this.baseUrl}/api/v1/assessments/${assessmentId}/vendor-reputation/current`,
+      requestId ? { params: new HttpParams().set('requestId', requestId) } : undefined
     );
   }
 
@@ -134,6 +139,10 @@ export class SarApiService {
     return this.http.get<VendorReputationView>(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/view`);
   }
 
+  getVendorReputationSummary(jobId: string): Observable<VendorReputationSummaryResponse> {
+    return this.http.get<VendorReputationSummaryResponse>(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/summary`);
+  }
+
   getVendorReputationLiveEvidence(jobId: string): Observable<VendorReputationLiveEvidence> {
     return this.http.get<VendorReputationLiveEvidence>(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/evidence`);
   }
@@ -146,16 +155,16 @@ export class SarApiService {
     );
   }
 
-  verifyVendorTrustCenter(jobId: string, trustCenterUrl: string, idempotencyKey = crypto.randomUUID()): Observable<unknown> {
-    return this.http.post(
+  verifyVendorTrustCenter(jobId: string, trustCenterUrls: string[], idempotencyKey = crypto.randomUUID()): Observable<VerifyTrustCenterResponse> {
+    return this.http.post<VerifyTrustCenterResponse>(
       `${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/trust-center/verify`,
-      { trust_center_url: trustCenterUrl },
+      { trustCenterUrls },
       { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) }
     );
   }
 
-  submitVendorHitlReview(jobId: string, payload: { soc2_reviewer_status: string | null; iso27001_reviewer_status: string | null; reviewer_remarks: string | null }): Observable<unknown> {
-    return this.http.post(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/hitl-review`, payload);
+  submitVendorHitlReview(jobId: string, payload: SubmitVendorHitlReviewRequest): Observable<SubmitVendorHitlReviewResponse> {
+    return this.http.post<SubmitVendorHitlReviewResponse>(`${this.baseUrl}/api/v1/vendor-reputation/jobs/${jobId}/hitl-review`, payload);
   }
 
   getDashboardSummary(): Observable<DashboardSummary> {

@@ -9,6 +9,8 @@ import {
   VendorReputationEvidenceItem,
   VendorReputationLiveEvidence,
   VendorReputationLiveEvidenceItem,
+  VendorCertificationStatus,
+  VendorReputationCertificationResolution,
   VendorReputationRow,
   VendorReputationView
 } from '../api/api.models';
@@ -38,11 +40,11 @@ interface DisplayEvidence {
         </div>
         @if (report(); as data) {
           <div class="vendor-header-actions">
+            <button type="button" class="vendor-hitl-jump" [class.is-inactive]="!canWriteAssessment()" [attr.title]="canWriteAssessment() ? 'Review HITL' : 'HITL review is inactive for your access level'" (click)="jumpToHitl()"><span class="vendor-hitl-icon" aria-hidden="true">&#8984;</span><span class="vendor-hitl-label">Review HITL</span>@if (!canWriteAssessment()) { <small>Inactive</small> }</button>
             <div class="vendor-report-status">
               <span>Reputation check</span>
               <strong [class]="'vendor-status ' + statusClass(data.status)"><i aria-hidden="true"></i>{{ readable(data.status) }}</strong>
             </div>
-            <button type="button" class="vendor-hitl-jump" [class.is-inactive]="!canWriteAssessment()" [attr.title]="canWriteAssessment() ? 'Review HITL' : 'HITL review is inactive for your access level'" (click)="jumpToHitl()"><span aria-hidden="true">⌘</span> Review HITL @if (!canWriteAssessment()) { <small>Inactive</small> }</button>
           </div>
         }
       </header>
@@ -63,13 +65,13 @@ interface DisplayEvidence {
           <section class="vendor-summary-card">
             <div class="vendor-summary-topline">
               <p>VENDOR REPUTATION RISK</p>
-              <span>{{ assessment.signalCounts.positive }} positive · {{ assessment.signalCounts.neutral }} neutral · {{ assessment.signalCounts.negative }} negative signals</span>
+              <span>{{ assessment.signalCounts.positive }} positive · {{ assessment.signalCounts.neutral }} neutral · {{ assessment.signalCounts.negative }} negative sentiments</span>
             </div>
             <div class="vendor-risk-title">
               <span [class]="'vendor-risk-badge risk-' + assessment.riskBand">{{ readable(assessment.riskBand) }}</span>
               <h2>{{ readable(assessment.riskBand) }} risk vendor</h2>
             </div>
-            <p>{{ assessment.riskRationale }}</p>
+            @if (data.certifications; as certifications) { <div class="vendor-certification-tags"><strong [class]="'certification-status certification-status-wide status-' + statusClass(certifications.soc2TypeIi.effectiveStatus)">SOC 2 Type II &middot; {{ certifications.soc2TypeIi.effectiveStatus }}</strong><strong [class]="'certification-status certification-status-wide status-' + statusClass(certifications.iso27001.effectiveStatus)">ISO 27001 &middot; {{ certifications.iso27001.effectiveStatus }}</strong></div> }
           </section>
 
           <section class="vendor-ai-summary">
@@ -126,44 +128,18 @@ interface DisplayEvidence {
         </section>
 
         <section class="vendor-hitl-card" id="hitl-review">
-          <header>
-            <div><p>HUMAN-IN-THE-LOOP REVIEW</p><h2><span aria-hidden="true">⌘</span> Vendor Trust Center & certifications</h2></div>
-            <div class="vendor-hitl-heading-actions"><span>{{ readable(data.hitl_review?.review_status || 'awaiting_review') }}</span><button type="button" class="vendor-primary-button" (click)="submitHitlReview()" [disabled]="!canEditHitl() || submittingReview()"><span aria-hidden="true">✓</span>{{ submittingReview() ? 'Saving…' : 'Save review' }}</button></div>
-          </header>
-          @if (hasMissingEvidence()) {
-            <div class="vendor-missing-evidence" role="alert">
-              <strong>Missing evidence: {{ missingEvidenceLabels() }}</strong>
-              <span>No supporting evidence was found. Request the relevant report or attestation directly from the vendor before submitting the review.</span>
-            </div>
-          }
-          @if (actionError()) { <p class="vendor-action-message is-error" role="alert">{{ actionError() }}</p> }
-          @if (actionSuccess()) { <p class="vendor-action-message is-success">{{ actionSuccess() }}</p> }
-          <div class="vendor-hitl-form">
-            <label class="vendor-trust-url">
-              <span>Trust Center URL</span>
-              <div><input type="url" [value]="trustCenterUrl()" placeholder="https://trust.vendor.com" [disabled]="!canEditHitl()" (input)="trustCenterUrl.set($any($event.target).value)" /><button type="button" (click)="verifyTrustCenter()" [disabled]="!canEditHitl() || verifyingTrustCenter() || !trustCenterUrl().trim()"><span aria-hidden="true">◎</span>{{ verifyingTrustCenter() ? 'Verifying…' : 'Verify' }}</button></div>
-              <small>Verify the vendor-supplied Trust Center before submitting.</small>
-            </label>
-            <label [class]="'vendor-review-field status-' + statusClass(soc2Status())">
-              <span>SOC 2 Report Availability <i>(AI-detected)</i></span>
-              <select [class]="'status-' + statusClass(soc2Status())" [value]="soc2Status()" [disabled]="!canEditHitl()" (change)="soc2Status.set($any($event.target).value)">
-                @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
-              </select>
-              @if (data.hitl_review?.soc2_auto_evidence_text) { <small>Source: AI explainability<br />{{ data.hitl_review!.soc2_auto_evidence_text }}</small> }
-            </label>
-            <label [class]="'vendor-review-field status-' + statusClass(iso27001Status())">
-              <span>ISO 27001 Certification <i>(AI-detected)</i></span>
-              <select [class]="'status-' + statusClass(iso27001Status())" [value]="iso27001Status()" [disabled]="!canEditHitl()" (change)="iso27001Status.set($any($event.target).value)">
-                @for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }
-              </select>
-              @if (data.hitl_review?.iso27001_auto_evidence_text) { <small>Source: AI explainability<br />{{ data.hitl_review!.iso27001_auto_evidence_text }}</small> }
-            </label>
+          <header><div><p>HUMAN-IN-THE-LOOP REVIEW</p><h2>Vendor Trust Center & certifications</h2></div><div class="vendor-hitl-heading-actions"><span>{{ readable(data.hitl_review?.review_status || 'awaiting_review') }}</span><button type="button" class="vendor-primary-button" (click)="submitHitlReview()" [disabled]="!canSaveHitlReview()">{{ submittingReview() ? 'Saving&hellip;' : 'Save review' }}</button></div></header>
+          @if (actionError()) { <p class="vendor-action-message is-error" role="alert">{{ actionError() }}</p> } @if (actionSuccess()) { <p class="vendor-action-message is-success">{{ actionSuccess() }}</p> }
+          <div class="vendor-trust-urls"><span>Certification evidence URLs</span>@for (url of trustCenterUrls(); track $index; let index = $index) { <div class="vendor-url-row"><input type="url" [value]="url" placeholder="https://vendor.example/trust" [disabled]="!canEditHitl() || verifyingTrustCenter()" (input)="setTrustCenterUrl(index, $any($event.target).value)" /><button type="button" class="vendor-secondary-button" (click)="removeTrustCenterUrl(index)" [disabled]="!canEditHitl() || verifyingTrustCenter() || trustCenterUrls().length === 1">Remove</button></div> }<div class="vendor-url-actions"><button type="button" class="vendor-secondary-button" (click)="addTrustCenterUrl()" [disabled]="!canEditHitl() || verifyingTrustCenter()">Add another URL</button><button type="button" class="vendor-primary-button" (click)="verifyTrustCenter()" [disabled]="!canVerifyTrustCenter()">{{ verifyingTrustCenter() ? 'Verifying&hellip;' : 'Verify' }}</button></div><small>Every supplied URL is verified for both SOC 2 Type II and ISO 27001.</small></div>
+          <div class="vendor-certification-details">
+            @if (certification(data, 'soc2TypeIi'); as cert) {
+              <section class="vendor-certification-detail"><h3>SOC 2 Type II</h3><div class="vendor-effective-status"><span>Effective status</span><strong [class]="'certification-status status-' + statusClass(cert.effectiveStatus)">{{ cert.effectiveStatus }}</strong><small>{{ readable(cert.effectiveResolvedFrom) }}</small></div><label><span>Reviewer decision</span><select [value]="soc2Status() || ''" [disabled]="!canEditHitl() || submittingReview()" (change)="setSoc2Status($any($event.target).value)"><option value="">Use detected value</option>@for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }</select></label></section>
+            }
+            @if (certification(data, 'iso27001'); as cert) {
+              <section class="vendor-certification-detail"><h3>ISO 27001</h3><div class="vendor-effective-status"><span>Effective status</span><strong [class]="'certification-status status-' + statusClass(cert.effectiveStatus)">{{ cert.effectiveStatus }}</strong><small>{{ readable(cert.effectiveResolvedFrom) }}</small></div><label><span>Reviewer decision</span><select [value]="iso27001Status() || ''" [disabled]="!canEditHitl() || submittingReview()" (change)="setIso27001Status($any($event.target).value)"><option value="">Use detected value</option>@for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }</select></label></section>
+            }
           </div>
-          <label class="vendor-remarks">
-            <span>Reviewer remarks <i>(optional)</i></span>
-            <small>Add context, concerns, or vendor facts. This is included when the reputation check is re-run.</small>
-            <textarea rows="4" [value]="reviewerRemarks()" placeholder="Add reviewer context, concerns, or known vendor facts…" [disabled]="!canEditHitl()" (input)="reviewerRemarks.set($any($event.target).value)"></textarea>
-          </label>
+          <label class="vendor-remarks"><span>Reviewer remarks <i>(optional)</i></span><small>Add context for the reviewer decision. Saving updates the certification decision and recalculates the final vendor risk.</small><textarea rows="4" [value]="reviewerRemarks()" [disabled]="!canEditHitl() || submittingReview()" (input)="reviewerRemarks.set($any($event.target).value)"></textarea></label>
         </section>
       }
     </main>
@@ -186,21 +162,16 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   readonly currentStatus = signal<string | null>(null);
   readonly loading = signal(false);
   readonly error = signal('');
-  readonly trustCenterUrl = signal('');
-  readonly soc2Status = signal('Unknown');
-  readonly iso27001Status = signal('Unknown');
+  readonly trustCenterUrls = signal(['']);
+  readonly soc2Status = signal<VendorCertificationStatus | null>(null);
+  readonly iso27001Status = signal<VendorCertificationStatus | null>(null);
   readonly reviewerRemarks = signal('');
   readonly verifyingTrustCenter = signal(false);
   readonly submittingReview = signal(false);
   readonly actionError = signal('');
   readonly actionSuccess = signal('');
-  readonly reviewerStatuses = ['Available', 'Under NDA', 'Not Available', 'Missing', 'Unknown'] as const;
+  readonly reviewerStatuses: VendorCertificationStatus[] = ['Available', 'Under NDA', 'Not Available', 'Unknown'];
   readonly sortedRows = computed(() => (this.report()?.rows || []).slice().sort((a, b) => a.row_order - b.row_order));
-  readonly hasMissingEvidence = computed(() => this.soc2Status() === 'Missing' || this.iso27001Status() === 'Missing');
-  readonly missingEvidenceLabels = computed(() => [
-    this.soc2Status() === 'Missing' ? 'SOC 2' : '',
-    this.iso27001Status() === 'Missing' ? 'ISO 27001' : ''
-  ].filter(Boolean).join(' and '));
   readonly evidenceGroups = computed(() => {
     const live = this.liveEvidence();
     const streams: Array<[string, VendorReputationLiveEvidenceItem[] | undefined]> = live
@@ -225,6 +196,8 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     && ['PARALLEL_ENRICHMENT_IN_PROGRESS', 'CHECKLIST_GENERATION_IN_PROGRESS', 'AWAITING_CHECKLIST_REVIEW']
       .includes(this.assessmentDetails()?.workflow?.currentState || '')
   );
+  readonly canSaveHitlReview = computed(() => this.canEditHitl() && !!this.report()?.hitl_review && !this.submittingReview());
+  readonly canVerifyTrustCenter = computed(() => this.canEditHitl() && !this.verifyingTrustCenter() && this.normalizedTrustCenterUrls().length > 0);
 
   ngOnInit(): void {
     this.assessmentId.set(this.route.snapshot.paramMap.get('id') || '');
@@ -282,7 +255,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     });
   }
 
-  pollVendorReputation(): void {
+  pollVendorReputation(requestId?: string): void {
     const assessmentId = this.assessmentId();
     if (!assessmentId || this.isDestroyed) return;
     this.pollingSubscription?.unsubscribe();
@@ -293,7 +266,7 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     this.liveEvidence.set(null);
     let timedOut = false;
     this.pollingSubscription = timer(2000, 2000).pipe(
-      switchMap(() => this.api.getVendorReputationCurrent(assessmentId)),
+      switchMap(() => this.api.getVendorReputationCurrent(assessmentId, requestId)),
       tap(current => {
         this.currentStatus.set(current.status);
         if (current.job_id) this.jobId.set(current.job_id);
@@ -332,49 +305,23 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     return (value || 'unknown').toLowerCase().replaceAll('_', '-').replaceAll(' ', '-');
   }
 
-  verifyTrustCenter(): void {
-    if (!this.canEditHitl()) return;
-    const jobId = this.jobId();
-    const trustCenterUrl = this.trustCenterUrl().trim();
-    if (!jobId || !trustCenterUrl) return;
-    this.resetActionMessage();
-    this.verifyingTrustCenter.set(true);
-    this.api.verifyVendorTrustCenter(jobId, trustCenterUrl)
-      .pipe(finalize(() => this.verifyingTrustCenter.set(false)))
-      .subscribe({
-        next: () => {
-          this.actionSuccess.set('Trust Center verification has started.');
-          this.pollVendorReputation();
-        },
-        error: () => this.actionError.set('The Trust Center URL could not be verified. Check the URL and try again.')
-      });
-  }
-
-  submitHitlReview(): void {
-    if (!this.canEditHitl()) return;
-    const jobId = this.jobId();
-    if (!jobId) return;
-    this.resetActionMessage();
-    this.submittingReview.set(true);
-    this.api.submitVendorHitlReview(jobId, {
-      soc2_reviewer_status: this.soc2Status(),
-      iso27001_reviewer_status: this.iso27001Status(),
-      reviewer_remarks: this.reviewerRemarks().trim() || null
-    }).pipe(finalize(() => this.submittingReview.set(false))).subscribe({
-      next: () => {
-        this.actionSuccess.set('Reviewer decisions and remarks were saved. Updated results are processing.');
-        this.pollVendorReputation();
-      },
-      error: () => this.actionError.set('The review could not be saved. Please try again.')
-    });
-  }
-
+  addTrustCenterUrl(): void { this.trustCenterUrls.update(urls => [...urls, '']); }
+  removeTrustCenterUrl(index: number): void { if (this.trustCenterUrls().length > 1) this.trustCenterUrls.update(urls => urls.filter((_, i) => i !== index)); }
+  setTrustCenterUrl(index: number, value: string): void { this.trustCenterUrls.update(urls => urls.map((url, i) => i === index ? value : url)); }
+  setSoc2Status(value: string): void { this.soc2Status.set(value ? value as VendorCertificationStatus : null); }
+  setIso27001Status(value: string): void { this.iso27001Status.set(value ? value as VendorCertificationStatus : null); }
+  verifyTrustCenter(): void { if (!this.canVerifyTrustCenter()) return; const jobId=this.jobId(), urls=this.normalizedTrustCenterUrls(); if (!jobId) return; if (urls.some(url => !url.startsWith('https://'))) { this.actionError.set('Enter one or more HTTPS URLs before verification.'); return; } this.resetActionMessage(); this.verifyingTrustCenter.set(true); this.api.verifyVendorTrustCenter(jobId, urls).pipe(finalize(() => this.verifyingTrustCenter.set(false))).subscribe({ next: response => { this.actionSuccess.set('Trust Center verification has started.'); this.pollVendorReputation(response.request_id); }, error: error => { if (error.status === 404 || error.status === 409) { this.loadReport(); return; } this.actionError.set(error.status === 422 ? 'One or more URLs could not be accepted. Check the URLs and try again.' : 'The Trust Center URLs could not be verified. Please try again.'); } }); }
+  submitHitlReview(): void { if (!this.canSaveHitlReview()) return; const jobId=this.jobId(); if (!jobId) return; this.resetActionMessage(); this.submittingReview.set(true); this.api.submitVendorHitlReview(jobId, { soc2_reviewer_status: this.soc2Status(), iso27001_reviewer_status: this.iso27001Status(), reviewer_remarks: this.reviewerRemarks().trim() || null }).pipe(finalize(() => this.submittingReview.set(false))).subscribe({ next: response => { this.actionSuccess.set('Reviewer decisions were saved. Updated results are processing.'); this.pollVendorReputation(response.request_id); }, error: error => { if (error.status === 404 || error.status === 409) { this.loadReport(); return; } this.actionError.set('The review could not be saved. Please try again.'); } }); }
+  certification(data: VendorReputationView, key: 'soc2TypeIi' | 'iso27001'): VendorReputationCertificationResolution | null { return data.certifications?.[key] || data.hitl_review?.[key] || null; }
+  limitationsText(...groups: unknown[][]): string { return groups.flat().map(String).join(' '); }
+  private normalizedTrustCenterUrls(): string[] { return this.trustCenterUrls().map(url => url.trim()).filter(Boolean); }
 
   private populateReview(report: VendorReputationView): void {
     const review = report.hitl_review;
-    this.trustCenterUrl.set(review?.trust_center_url || '');
-    this.soc2Status.set(review?.soc2_reviewer_status || review?.soc2_auto_status || 'Unknown');
-    this.iso27001Status.set(review?.iso27001_reviewer_status || review?.iso27001_auto_status || 'Unknown');
+    // The legacy single-URL snapshot is not a complete multi-URL history.
+    this.trustCenterUrls.set(['']);
+    this.soc2Status.set(report.certifications?.soc2TypeIi?.reviewerStatus ?? review?.soc2TypeIi?.reviewerStatus ?? review?.soc2_reviewer_status ?? null);
+    this.iso27001Status.set(report.certifications?.iso27001?.reviewerStatus ?? review?.iso27001?.reviewerStatus ?? review?.iso27001_reviewer_status ?? null);
     this.reviewerRemarks.set(review?.reviewer_remarks || '');
   }
 
