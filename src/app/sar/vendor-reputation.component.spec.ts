@@ -422,6 +422,32 @@ describe('VendorReputationComponent polling', () => {
     expect(hitlSection.querySelector('option[value="use_verified"]')?.disabled).toBeTrue();
   });
 
+  it('shows Pending save when a verified result differs from the effective status', () => {
+    component.report.set(vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', 'Unknown', 'Available'),
+      iso27001: certification('Unknown', null)
+    }));
+    fixture.detectChanges();
+
+    const soc2Card = Array.from(fixture.nativeElement.querySelectorAll('.vendor-certification-detail'))
+      .find((card: HTMLElement) => card.querySelector('h3')?.textContent === 'SOC 2 Type II') as HTMLElement;
+    expect(soc2Card.textContent).toContain('Verified result');
+    expect(soc2Card.textContent).toContain('Pending save');
+  });
+
+  it('keeps a verified result visible without Pending save when it is already effective', () => {
+    component.report.set(vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', 'Unknown', 'Unknown'),
+      iso27001: certification('Unknown', null)
+    }));
+    fixture.detectChanges();
+
+    const soc2Card = Array.from(fixture.nativeElement.querySelectorAll('.vendor-certification-detail'))
+      .find((card: HTMLElement) => card.querySelector('h3')?.textContent === 'SOC 2 Type II') as HTMLElement;
+    expect(soc2Card.textContent).toContain('Verified result');
+    expect(soc2Card.textContent).not.toContain('Pending save');
+  });
+
   it('uses effective certification statuses in the top tags', () => {
     component.report.set(vendorViewWithCertifications({
       soc2TypeIi: certification('Available', null, 'Unknown'),
