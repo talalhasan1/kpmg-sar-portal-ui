@@ -1,10 +1,10 @@
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
-import { AssessmentDetails, VendorReputationCurrentStatus, VendorReputationLiveEvidence, VendorReputationView } from '../api/api.models';
+import { AssessmentDetails, SubmitVendorHitlReviewRequest, VendorCertificationStatus, VendorReputationCertificationResolution, VendorReputationCurrentStatus, VendorReputationLiveEvidence, VendorReputationView } from '../api/api.models';
 import { EntraAuthService } from '../auth/entra-auth.service';
 import { VendorReputationComponent } from './vendor-reputation.component';
 
@@ -28,6 +28,9 @@ class FakeSarApiService {
   evidenceCalls = 0;
   verifyCalls = 0;
   hitlCalls = 0;
+  verifyError: { status: number } | null = null;
+  hitlError: { status: number } | null = null;
+  lastHitlPayload: SubmitVendorHitlReviewRequest | null = null;
 
   getVendorReputationCurrent() {
     this.currentCalls += 1;
@@ -51,11 +54,14 @@ class FakeSarApiService {
 
   verifyVendorTrustCenter() {
     this.verifyCalls += 1;
+    if (this.verifyError) return throwError(() => this.verifyError);
     return of({ status: 'accepted' });
   }
 
-  submitVendorHitlReview() {
+  submitVendorHitlReview(_jobId: string, payload: SubmitVendorHitlReviewRequest) {
     this.hitlCalls += 1;
+    this.lastHitlPayload = payload;
+    if (this.hitlError) return throwError(() => this.hitlError);
     return of({ status: 'accepted' });
   }
 }
@@ -150,7 +156,7 @@ describe('VendorReputationComponent polling', () => {
 
   it('starts polling after Trust Center verification succeeds without repeating the POST', fakeAsync(() => {
     api.currentQueue = [vendorCurrent('running'), vendorCurrent('completed', 'job-1')];
-    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
     component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
 
     component.verifyTrustCenter();
@@ -166,6 +172,7 @@ describe('VendorReputationComponent polling', () => {
   it('polls current status after HITL review succeeds without repeating the POST', fakeAsync(() => {
     api.currentQueue = [vendorCurrent('running'), vendorCurrent('completed', 'job-1')];
     component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
+    component.report.set(vendorViewWithCertifications());
 
     component.submitHitlReview();
     expect(api.hitlCalls).toBe(1);
@@ -242,26 +249,28 @@ describe('VendorReputationComponent polling', () => {
     expect(component.assessmentDetails()?.owner?.userId).toBe('owner-oid');
   });
 
-  it('allows the owner to use Vendor Reputation mutation controls', () => {
+  it('does not allow Save while the owner has started verification', () => {
     auth.enabled = true;
     component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
-    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
+    component.report.set(vendorViewWithCertifications());
 
     component.verifyTrustCenter();
     component.submitHitlReview();
 
     expect(component.canWriteAssessment()).toBeTrue();
     expect(api.verifyCalls).toBe(1);
-    expect(api.hitlCalls).toBe(1);
+    expect(api.hitlCalls).toBe(0);
   });
 
   it('keeps HITL editable for an owner awaiting HITL review', () => {
     auth.enabled = true;
     component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
-    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
     component.currentStatus.set('completed');
+    component.report.set(vendorViewWithCertifications());
 
     component.verifyTrustCenter();
     component.submitHitlReview();
@@ -269,7 +278,7 @@ describe('VendorReputationComponent polling', () => {
     expect(component.canWriteAssessment()).toBeTrue();
     expect(component.canEditHitl()).toBeTrue();
     expect(api.verifyCalls).toBe(1);
-    expect(api.hitlCalls).toBe(1);
+    expect(api.hitlCalls).toBe(0);
   });
 
   ['CHECKLIST_VALIDATION_QUEUED', 'REPORT_GENERATION_IN_PROGRESS', 'COMPLETED', 'COMPLETED_WITH_LIMITATIONS', 'FAILED', 'CANCELLED'].forEach(workflowState => {
@@ -277,7 +286,7 @@ describe('VendorReputationComponent polling', () => {
       auth.enabled = true;
       component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', workflowState));
       component.jobId.set('job-1');
-      component.trustCenterUrl.set('https://trust.vendor.com');
+      component.trustCenterUrls.set(['https://trust.vendor.com']);
       component.currentStatus.set('awaiting_hitl_review');
 
       component.verifyTrustCenter();
@@ -313,7 +322,8 @@ describe('VendorReputationComponent polling', () => {
     auth.enabled = true;
     component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
-    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
+    component.report.set(vendorViewWithCertifications());
 
     component.verifyTrustCenter();
     component.submitHitlReview();
@@ -330,7 +340,7 @@ describe('VendorReputationComponent polling', () => {
     auth.enabled = true;
     component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
-    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
 
     component.verifyTrustCenter();
     component.submitHitlReview();
@@ -348,17 +358,18 @@ describe('VendorReputationComponent polling', () => {
     expect(component.canEditHitl()).toBeFalse();
   });
 
-  it('allows HITL mutations when local auth is disabled and awaiting review', () => {
+  it('keeps Save disabled while verification is active when local auth is disabled', () => {
     component.assessmentDetails.set(vendorAssessmentDetails('different-owner', 'AWAITING_CHECKLIST_REVIEW'));
     component.jobId.set('job-1');
-    component.trustCenterUrl.set('https://trust.vendor.com');
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
+    component.report.set(vendorViewWithCertifications());
 
     component.verifyTrustCenter();
     component.submitHitlReview();
 
     expect(component.canEditHitl()).toBeTrue();
     expect(api.verifyCalls).toBe(1);
-    expect(api.hitlCalls).toBe(1);
+    expect(api.hitlCalls).toBe(0);
   });
 
   it('keeps terminal HITL controls disabled while the section remains visible', () => {
@@ -376,6 +387,141 @@ describe('VendorReputationComponent polling', () => {
     expect(hitlSection.querySelector('button.vendor-primary-button').disabled).toBeTrue();
     expect(hitlSection.querySelector('button:not(.vendor-primary-button)').disabled).toBeTrue();
     expect(fixture.nativeElement.textContent).not.toContain('Re-run reputation check');
+  });
+
+  it('renders only effective current status and a provisional verified result', () => {
+    component.report.set(vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', 'Unknown', 'Unknown', 'AI evidence that must not be displayed'),
+      iso27001: certification('Not Available', 'Available', 'Not Available', 'Other hidden evidence')
+    }));
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Current status');
+    expect(text).toContain('Verified result');
+    expect(text).toContain('Pending save');
+    expect(text).toContain('Unknown');
+    expect(text).toContain('Not Available');
+    expect(text).not.toContain('AI-detected result');
+    expect(text).not.toContain('URL verification');
+    expect(text).not.toContain('AI evidence that must not be displayed');
+    expect(text).not.toContain('reviewer_supplied');
+    expect(text).not.toContain('no_usable_text');
+    expect(fixture.nativeElement.querySelector('.vendor-certification-detail .vendor-certification-observation-heading strong')?.textContent.trim()).toBe('Unknown');
+  });
+
+  it('hides the verified result and disables its decision when no result exists', () => {
+    component.report.set(vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', null),
+      iso27001: certification('Unknown', null)
+    }));
+    fixture.detectChanges();
+
+    const hitlSection = fixture.nativeElement.querySelector('#hitl-review') as HTMLElement;
+    expect(hitlSection.textContent).not.toContain('Verified result');
+    expect(hitlSection.querySelector('option[value="use_verified"]')?.disabled).toBeTrue();
+  });
+
+  it('uses effective certification statuses in the top tags', () => {
+    component.report.set(vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', null, 'Unknown'),
+      iso27001: certification('Unknown', null, 'Under NDA')
+    }));
+    fixture.detectChanges();
+
+    const tags = fixture.nativeElement.querySelector('.vendor-certification-tags') as HTMLElement;
+    expect(tags.textContent).toContain('SOC 2 Type II · Unknown');
+    expect(tags.textContent).toContain('ISO 27001 · Under NDA');
+    expect(tags.textContent).not.toContain('SOC 2 Type II · Available');
+  });
+
+  it('defaults to Keep current AI result unless the backend has a reviewer status', () => {
+    const report = vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', 'Unknown'),
+      iso27001: certification('Unknown', 'Available', 'Under NDA', 'ignored', 'Available')
+    });
+
+    component['populateReview'](report);
+
+    expect(component.soc2Decision()).toBe('keep_ai');
+    expect(component.iso27001Decision()).toBe('Available');
+  });
+
+  it('maps reviewer decisions to the API payload', () => {
+    component.report.set(vendorViewWithCertifications({
+      soc2TypeIi: certification('Available', 'Unknown'),
+      iso27001: certification('Under NDA', 'Available')
+    }));
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
+
+    component.setSoc2Decision('keep_ai');
+    component.setIso27001Decision('use_verified');
+    component.submitHitlReview();
+
+    expect(api.lastHitlPayload).toEqual(jasmine.objectContaining({ soc2_reviewer_status: 'Available', iso27001_reviewer_status: null }));
+  });
+
+  (['Available', 'Under NDA', 'Not Available', 'Unknown'] as VendorCertificationStatus[]).forEach(status => {
+    it(`submits explicit ${status} decisions`, () => {
+      component.report.set(vendorViewWithCertifications());
+      component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
+      component.setSoc2Decision(status);
+
+      component.submitHitlReview();
+
+      expect(api.lastHitlPayload?.soc2_reviewer_status).toBe(status);
+    });
+  });
+
+  it('preserves the visible report and evidence while Verify polling is underway', () => {
+    const report = vendorViewWithCertifications();
+    const evidence = liveEvidence();
+    component.report.set(report);
+    component.liveEvidence.set(evidence);
+    component.pollVendorReputation('verify-request');
+
+    expect(component.report()).toBe(report);
+    expect(component.liveEvidence()).toBe(evidence);
+  });
+
+  it('preserves the visible report and evidence while Save polling is underway', () => {
+    const report = vendorViewWithCertifications();
+    const evidence = liveEvidence();
+    component.report.set(report);
+    component.liveEvidence.set(evidence);
+    component.pollVendorReputation('save-request');
+
+    expect(component.report()).toBe(report);
+    expect(component.liveEvidence()).toBe(evidence);
+  });
+
+  it('keeps the current report visible and does not retry a Verify conflict', () => {
+    const report = vendorViewWithCertifications();
+    component.report.set(report);
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
+    component.trustCenterUrls.set(['https://trust.vendor.com']);
+    api.verifyError = { status: 409 };
+    api.currentQueue = [vendorCurrent('running')];
+
+    component.verifyTrustCenter();
+
+    expect(api.verifyCalls).toBe(1);
+    expect(component.report()).toBe(report);
+    expect(component.actionError()).toContain('another review operation');
+  });
+
+  it('keeps the current report visible and does not retry a Save conflict', () => {
+    const report = vendorViewWithCertifications();
+    component.report.set(report);
+    component.assessmentDetails.set(vendorAssessmentDetails('owner-oid', 'AWAITING_CHECKLIST_REVIEW'));
+    api.hitlError = { status: 409 };
+    api.currentQueue = [vendorCurrent('running')];
+
+    component.submitHitlReview();
+
+    expect(api.hitlCalls).toBe(1);
+    expect(component.report()).toBe(report);
+    expect(component.actionError()).toContain('another review operation');
   });
 
   it('does not render the rerun action for a pending Vendor Reputation assessment', () => {
@@ -417,6 +563,43 @@ function vendorView(riskBand: 'low' | 'medium' | 'high' | 'not_assessed' = 'high
       review_status: 'awaiting_review'
     },
     overallAssessment: { riskBand, riskRationale, aiSummary: 'Test summary.', signalCounts: { positive: 1, neutral: 0, negative: 0 }, generatedAt: '2026-08-08T00:00:00Z' }
+  };
+}
+
+function certification(
+  autoStatus: VendorCertificationStatus,
+  reviewerSuppliedStatus: VendorCertificationStatus | null,
+  effectiveStatus: VendorCertificationStatus = autoStatus,
+  autoEvidenceText: string | null = null,
+  reviewerStatus: VendorCertificationStatus | null = null
+): VendorReputationCertificationResolution {
+  return {
+    autoStatus,
+    autoEvidenceText,
+    autoConfidence: null,
+    reviewerSuppliedStatus,
+    reviewerSuppliedEvidenceText: 'Hidden verification details',
+    reviewerSuppliedConfidence: 'high',
+    reviewerSuppliedLimitations: ['no_usable_text'],
+    reviewerStatus,
+    effectiveStatus,
+    effectiveResolvedFrom: 'reviewer_supplied',
+    effectiveLimitations: ['internal provenance']
+  };
+}
+
+function vendorViewWithCertifications(certifications = {
+  soc2TypeIi: certification('Available', null),
+  iso27001: certification('Unknown', null)
+}): VendorReputationView {
+  return {
+    ...vendorView(),
+    certifications,
+    hitl_review: {
+      ...vendorView().hitl_review!,
+      soc2TypeIi: certifications.soc2TypeIi,
+      iso27001: certifications.iso27001
+    }
   };
 }
 

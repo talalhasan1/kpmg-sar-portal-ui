@@ -27,12 +27,6 @@ interface DisplayEvidence {
 
 type ReviewerDecision = 'keep_ai' | 'use_verified' | VendorCertificationStatus;
 
-interface PreVerifyPresentation {
-  soc2TypeIi: VendorCertificationStatus | null;
-  iso27001: VendorCertificationStatus | null;
-  overallAssessment: VendorReputationView['overallAssessment'];
-}
-
 @Component({
   selector: 'sar-vendor-reputation',
   standalone: true,
@@ -69,7 +63,7 @@ interface PreVerifyPresentation {
           <div class="vendor-alert"><strong>Report limitation</strong><span>{{ data.error_summary }}</span></div>
         }
 
-            @if (displayedOverallAssessment(data); as assessment) {
+            @if (data.overallAssessment; as assessment) {
           <section class="vendor-summary-card">
             <div class="vendor-summary-topline">
               <p>VENDOR REPUTATION RISK</p>
@@ -79,7 +73,7 @@ interface PreVerifyPresentation {
               <span [class]="'vendor-risk-badge risk-' + assessment.riskBand">{{ readable(assessment.riskBand) }}</span>
               <h2>{{ readable(assessment.riskBand) }} risk vendor</h2>
             </div>
-            @if (data.certifications) { <div class="vendor-certification-tags"><strong [class]="'certification-status certification-status-wide status-' + statusClass(displayedCertificationStatus(data, 'soc2TypeIi'))">SOC 2 Type II &middot; {{ displayedCertificationStatus(data, 'soc2TypeIi') }}</strong><strong [class]="'certification-status certification-status-wide status-' + statusClass(displayedCertificationStatus(data, 'iso27001'))">ISO 27001 &middot; {{ displayedCertificationStatus(data, 'iso27001') }}</strong></div> }
+            @if (certification(data, 'soc2TypeIi'); as soc2) { <div class="vendor-certification-tags"><strong [class]="'certification-status certification-status-wide status-' + statusClass(soc2.effectiveStatus)">SOC 2 Type II &middot; {{ soc2.effectiveStatus }}</strong>@if (certification(data, 'iso27001'); as iso27001) { <strong [class]="'certification-status certification-status-wide status-' + statusClass(iso27001.effectiveStatus)">ISO 27001 &middot; {{ iso27001.effectiveStatus }}</strong> }</div> }
           </section>
 
           <section class="vendor-ai-summary">
@@ -141,10 +135,10 @@ interface PreVerifyPresentation {
           <div class="vendor-trust-urls"><span>Certification evidence URLs</span><small>Every supplied URL is verified for both SOC 2 Type II and ISO 27001.</small>@for (url of trustCenterUrls(); track $index; let index = $index) { <div class="vendor-url-row"><input type="url" [value]="url" placeholder="https://vendor.example/trust" [disabled]="!canEditHitl() || verifyingTrustCenter() || submittingReview() || awaitingSavedReviewRefresh()" (input)="setTrustCenterUrl(index, $any($event.target).value)" /><button type="button" class="vendor-secondary-button" (click)="removeTrustCenterUrl(index)" [disabled]="!canEditHitl() || verifyingTrustCenter() || submittingReview() || awaitingSavedReviewRefresh() || trustCenterUrls().length === 1">Remove</button></div> }<div class="vendor-url-actions"><button type="button" class="vendor-secondary-button" (click)="addTrustCenterUrl()" [disabled]="!canEditHitl() || verifyingTrustCenter() || submittingReview() || awaitingSavedReviewRefresh()">Add another URL</button><button type="button" class="vendor-primary-button" (click)="verifyTrustCenter()" [disabled]="!canVerifyTrustCenter()">{{ verifyingTrustCenter() ? 'Verifying&hellip;' : 'Verify' }}</button></div></div>
           <div class="vendor-certification-details">
             @if (certification(data, 'soc2TypeIi'); as cert) {
-              <section class="vendor-certification-detail"><h3>SOC 2 Type II</h3><div class="vendor-certification-observations"><div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>AI-detected result</span><strong [class]="'certification-status status-' + statusClass(cert.autoStatus)">{{ cert.autoStatus }}</strong></div>@if (cert.autoEvidenceText) { <small>{{ cert.autoEvidenceText }}</small> }</div>@if (hasVerifiedStatus(cert)) { <div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>URL verification</span><strong [class]="'certification-status status-' + statusClass(verifiedStatus(cert))">{{ verifiedStatusLabel(cert) }}</strong></div><small>{{ verifiedResultText(cert) }}</small></div> }</div><label class="vendor-reviewer-decision"><span>Reviewer decision</span><select [value]="soc2Decision()" [disabled]="!canEditHitl() || submittingReview() || verifyingTrustCenter() || awaitingSavedReviewRefresh()" (change)="setSoc2Decision($any($event.target).value)"><option value="keep_ai">Keep AI-detected result</option><option value="use_verified" [disabled]="!hasVerifiedStatus(cert)">Use verified URL result</option>@for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }</select></label></section>
+              <section class="vendor-certification-detail"><h3>SOC 2 Type II</h3><div class="vendor-certification-observations"><div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>Current status</span><strong [class]="'certification-status status-' + statusClass(cert.effectiveStatus)">{{ cert.effectiveStatus }}</strong></div></div>@if (hasVerifiedStatus(cert)) { <div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>Verified result</span><strong [class]="'certification-status status-' + statusClass(cert.reviewerSuppliedStatus)">{{ cert.reviewerSuppliedStatus }}</strong><small>Pending save</small></div></div> }</div><label class="vendor-reviewer-decision"><span>Reviewer decision</span><select [value]="soc2Decision()" [disabled]="!canEditHitl() || submittingReview() || verifyingTrustCenter() || awaitingSavedReviewRefresh()" (change)="setSoc2Decision($any($event.target).value)"><option value="keep_ai">Keep current AI result</option><option value="use_verified" [disabled]="!hasVerifiedStatus(cert)">Use verified result</option>@for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }</select></label></section>
             }
             @if (certification(data, 'iso27001'); as cert) {
-              <section class="vendor-certification-detail"><h3>ISO 27001</h3><div class="vendor-certification-observations"><div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>AI-detected result</span><strong [class]="'certification-status status-' + statusClass(cert.autoStatus)">{{ cert.autoStatus }}</strong></div>@if (cert.autoEvidenceText) { <small>{{ cert.autoEvidenceText }}</small> }</div>@if (hasVerifiedStatus(cert)) { <div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>URL verification</span><strong [class]="'certification-status status-' + statusClass(verifiedStatus(cert))">{{ verifiedStatusLabel(cert) }}</strong></div><small>{{ verifiedResultText(cert) }}</small></div> }</div><label class="vendor-reviewer-decision"><span>Reviewer decision</span><select [value]="iso27001Decision()" [disabled]="!canEditHitl() || submittingReview() || verifyingTrustCenter() || awaitingSavedReviewRefresh()" (change)="setIso27001Decision($any($event.target).value)"><option value="keep_ai">Keep AI-detected result</option><option value="use_verified" [disabled]="!hasVerifiedStatus(cert)">Use verified URL result</option>@for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }</select></label></section>
+              <section class="vendor-certification-detail"><h3>ISO 27001</h3><div class="vendor-certification-observations"><div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>Current status</span><strong [class]="'certification-status status-' + statusClass(cert.effectiveStatus)">{{ cert.effectiveStatus }}</strong></div></div>@if (hasVerifiedStatus(cert)) { <div class="vendor-certification-observation"><div class="vendor-certification-observation-heading"><span>Verified result</span><strong [class]="'certification-status status-' + statusClass(cert.reviewerSuppliedStatus)">{{ cert.reviewerSuppliedStatus }}</strong><small>Pending save</small></div></div> }</div><label class="vendor-reviewer-decision"><span>Reviewer decision</span><select [value]="iso27001Decision()" [disabled]="!canEditHitl() || submittingReview() || verifyingTrustCenter() || awaitingSavedReviewRefresh()" (change)="setIso27001Decision($any($event.target).value)"><option value="keep_ai">Keep current AI result</option><option value="use_verified" [disabled]="!hasVerifiedStatus(cert)">Use verified result</option>@for (status of reviewerStatuses; track status) { <option [value]="status">{{ status }}</option> }</select></label></section>
             }
           </div>
           <label class="vendor-remarks"><span>Reviewer remarks <i>(optional)</i></span><small>Add optional context for the final certification decision.</small><textarea rows="3" [value]="reviewerRemarks()" [disabled]="!canEditHitl() || submittingReview() || verifyingTrustCenter() || awaitingSavedReviewRefresh()" (input)="reviewerRemarks.set($any($event.target).value)"></textarea></label>
@@ -161,7 +155,6 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   private readonly destroy$ = new Subject<void>();
   private pollingSubscription: Subscription | null = null;
   private isDestroyed = false;
-  private verifyAttemptCreatedSnapshot = false;
 
   readonly assessmentId = signal('');
   readonly assessmentDetails = signal<AssessmentDetails | null>(null);
@@ -179,7 +172,6 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   readonly reviewerRemarks = signal('');
   readonly verifyingTrustCenter = signal(false);
   readonly submittingReview = signal(false);
-  readonly preVerifyPresentation = signal<PreVerifyPresentation | null>(null);
   readonly awaitingSavedReviewRefresh = signal(false);
   readonly actionError = signal('');
   readonly actionSuccess = signal('');
@@ -246,10 +238,8 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
   }
 
   loadReport(): void {
-    this.preVerifyPresentation.set(null);
     this.awaitingSavedReviewRefresh.set(false);
     this.verifyingTrustCenter.set(false);
-    this.verifyAttemptCreatedSnapshot = false;
     const assessmentId = this.assessmentId();
     if (!assessmentId) {
       this.error.set('No assessment identifier was supplied in the page address.');
@@ -272,6 +262,15 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     });
   }
 
+  private refreshCurrentState(): void {
+    const assessmentId = this.assessmentId();
+    if (!assessmentId || this.isDestroyed) return;
+    this.api.getVendorReputationCurrent(assessmentId).pipe(take(1), takeUntil(this.destroy$)).subscribe({
+      next: current => this.handleCurrentStatus(current, true),
+      error: () => this.actionError.set('The latest review state could not be refreshed. Please try again.')
+    });
+  }
+
   pollVendorReputation(requestId?: string): void {
     const assessmentId = this.assessmentId();
     if (!assessmentId || this.isDestroyed) return;
@@ -279,8 +278,6 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     this.pollingSubscription = null;
     this.loading.set(true);
     this.error.set('');
-    this.report.set(null);
-    this.liveEvidence.set(null);
     let timedOut = false;
     this.pollingSubscription = timer(2000, 2000).pipe(
       switchMap(() => this.api.getVendorReputationCurrent(assessmentId, requestId)),
@@ -342,7 +339,6 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
       this.actionError.set('Enter one or more HTTPS URLs before verification.');
       return;
     }
-    this.capturePreVerifyPresentation();
     this.resetActionMessage();
     this.verifyingTrustCenter.set(true);
     this.api.verifyVendorTrustCenter(jobId, urls).subscribe({
@@ -352,7 +348,12 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
       },
       error: error => {
         this.failVerification();
-        if (error.status === 404 || error.status === 409) {
+        if (error.status === 409) {
+          this.actionError.set('Verification could not start because another review operation is in progress.');
+          this.refreshCurrentState();
+          return;
+        }
+        if (error.status === 404) {
           this.loadReport();
           return;
         }
@@ -367,8 +368,8 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     this.resetActionMessage();
     this.submittingReview.set(true);
     this.api.submitVendorHitlReview(jobId, {
-      soc2_reviewer_status: this.reviewerStatusFor('soc2TypeIi', this.soc2Decision(), this.soc2Status()),
-      iso27001_reviewer_status: this.reviewerStatusFor('iso27001', this.iso27001Decision(), this.iso27001Status()),
+      soc2_reviewer_status: this.reviewerStatusFor('soc2TypeIi', this.soc2Decision()),
+      iso27001_reviewer_status: this.reviewerStatusFor('iso27001', this.iso27001Decision()),
       reviewer_remarks: this.reviewerRemarks().trim() || null
     }).pipe(finalize(() => this.submittingReview.set(false))).subscribe({
       next: response => {
@@ -377,22 +378,18 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
         this.pollVendorReputation(response.request_id);
       },
       error: error => {
-        if (error.status === 404 || error.status === 409) {
+        if (error.status === 409) {
+          this.actionError.set('The review could not be saved because another review operation is in progress.');
+          this.refreshCurrentState();
+          return;
+        }
+        if (error.status === 404) {
           this.loadReport();
           return;
         }
         this.actionError.set('The review could not be saved. Please try again.');
       }
     });
-  }
-  displayedCertificationStatus(data: VendorReputationView, key: 'soc2TypeIi' | 'iso27001'): VendorCertificationStatus | null {
-    const snapshot = this.preVerifyPresentation();
-    if (snapshot) return key === 'soc2TypeIi' ? snapshot.soc2TypeIi : snapshot.iso27001;
-    return data.certifications?.[key]?.effectiveStatus || null;
-  }
-  displayedOverallAssessment(data: VendorReputationView): VendorReputationView['overallAssessment'] {
-    const snapshot = this.preVerifyPresentation();
-    return snapshot ? snapshot.overallAssessment : data.overallAssessment || null;
   }
   hasVerifiedStatus(cert: VendorReputationCertificationResolution): boolean { return cert.reviewerSuppliedStatus !== null && cert.reviewerSuppliedStatus !== undefined; }
   certification(data: VendorReputationView, key: 'soc2TypeIi' | 'iso27001'): VendorReputationCertificationResolution | null {
@@ -417,21 +414,14 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
       effectiveLimitations: []
     };
   }
-  verifiedStatus(cert: VendorReputationCertificationResolution): VendorCertificationStatus | null { return cert.reviewerSuppliedStatus ?? null; }
-  verifiedStatusLabel(cert: VendorReputationCertificationResolution): string { return cert.reviewerSuppliedStatus ?? 'Not verified'; }
-  verifiedResultText(cert: VendorReputationCertificationResolution): string {
-    if (cert.reviewerSuppliedStatus === null || cert.reviewerSuppliedStatus === undefined) return 'Not verified yet.';
-    if (this.hasVerificationFailure(cert)) return 'Could not verify the supplied page.';
-    return cert.reviewerSuppliedEvidenceText || (cert.reviewerSuppliedStatus === 'Unknown' ? 'The supplied page was inconclusive.' : 'Verified from the supplied page.');
-  }
-  hasVerificationFailure(cert: VendorReputationCertificationResolution): boolean {
-    return (cert.reviewerSuppliedLimitations || []).some(limitation => {
-      const value = typeof limitation === 'string' ? limitation : JSON.stringify(limitation);
-      return ['no_usable_text', 'text_below_minimum_length', 'unsupported_content_type'].some(code => value?.toLowerCase().includes(code));
+  private normalizedTrustCenterUrls(): string[] {
+    const seen = new Set<string>();
+    return this.trustCenterUrls().map(url => url.trim()).filter(url => {
+      if (!url || seen.has(url)) return false;
+      seen.add(url);
+      return true;
     });
   }
-  limitationsText(...groups: unknown[][]): string { return groups.flat().map(String).join(' '); }
-  private normalizedTrustCenterUrls(): string[] { return this.trustCenterUrls().map(url => url.trim()).filter(Boolean); }
 
   private populateReview(report: VendorReputationView): void {
     const review = report.hitl_review;
@@ -443,8 +433,8 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     const iso27001ReviewerStatus = iso27001?.reviewerStatus ?? review?.iso27001_reviewer_status ?? null;
     this.soc2Status.set(soc2ReviewerStatus);
     this.iso27001Status.set(iso27001ReviewerStatus);
-    this.soc2Decision.set(this.defaultDecision(soc2, soc2ReviewerStatus));
-    this.iso27001Decision.set(this.defaultDecision(iso27001, iso27001ReviewerStatus));
+    this.soc2Decision.set(this.defaultDecision(soc2ReviewerStatus));
+    this.iso27001Decision.set(this.defaultDecision(iso27001ReviewerStatus));
     this.reviewerRemarks.set(review?.reviewer_remarks || '');
   }
 
@@ -508,38 +498,19 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
     this.actionSuccess.set('');
   }
 
-  private capturePreVerifyPresentation(): void {
-    const report = this.report();
-    if (!report) return;
-    if (this.preVerifyPresentation()) {
-      this.verifyAttemptCreatedSnapshot = false;
-      return;
-    }
-    this.preVerifyPresentation.set({
-      soc2TypeIi: this.displayedCertificationStatus(report, 'soc2TypeIi'),
-      iso27001: this.displayedCertificationStatus(report, 'iso27001'),
-      overallAssessment: this.displayedOverallAssessment(report)
-    });
-    this.verifyAttemptCreatedSnapshot = true;
-  }
-
   private clearSavedReviewPresentation(): void {
     if (!this.awaitingSavedReviewRefresh()) return;
-    this.preVerifyPresentation.set(null);
     this.awaitingSavedReviewRefresh.set(false);
   }
 
   private finishVerification(): void {
     if (!this.verifyingTrustCenter()) return;
     this.verifyingTrustCenter.set(false);
-    this.verifyAttemptCreatedSnapshot = false;
   }
 
   private failVerification(): void {
     if (!this.verifyingTrustCenter()) return;
     this.verifyingTrustCenter.set(false);
-    if (this.verifyAttemptCreatedSnapshot) this.preVerifyPresentation.set(null);
-    this.verifyAttemptCreatedSnapshot = false;
   }
 
   private failSavedReviewRefresh(): void {
@@ -553,17 +524,14 @@ export class VendorReputationComponent implements OnDestroy, OnInit {
 
   private isExplicitStatus(decision: ReviewerDecision): decision is VendorCertificationStatus { return this.reviewerStatuses.includes(decision as VendorCertificationStatus); }
 
-  private defaultDecision(cert: VendorReputationCertificationResolution | null, reviewerStatus: VendorCertificationStatus | null): ReviewerDecision {
+  private defaultDecision(reviewerStatus: VendorCertificationStatus | null): ReviewerDecision {
     if (reviewerStatus) return reviewerStatus;
-    if (!cert || cert.reviewerSuppliedStatus === null || cert.reviewerSuppliedStatus === undefined) return 'keep_ai';
-    if (this.hasVerificationFailure(cert)) return 'keep_ai';
-    if (cert.reviewerSuppliedStatus === 'Unknown' && ['Available', 'Under NDA'].includes(cert.autoStatus)) return 'keep_ai';
-    return 'use_verified';
+    return 'keep_ai';
   }
 
-  private reviewerStatusFor(key: 'soc2TypeIi' | 'iso27001', decision: ReviewerDecision, fallback: VendorCertificationStatus | null): VendorCertificationStatus | null {
+  private reviewerStatusFor(key: 'soc2TypeIi' | 'iso27001', decision: ReviewerDecision): VendorCertificationStatus | null {
     if (decision === 'use_verified') return null;
-    if (decision === 'keep_ai') return this.certification(this.report()!, key)?.autoStatus || fallback;
+    if (decision === 'keep_ai') return this.certification(this.report()!, key)?.autoStatus ?? null;
     return decision;
   }
 
