@@ -151,13 +151,8 @@ type SortKey =
               (change)="updateFilter('vendor', $any($event.target).value)"
             >
               <option value="">All vendors</option>
-              @if (selectedVendor(); as selectedVendor) {
-                <option [value]="selectedVendor" [selected]="true">{{ selectedVendor }}</option>
-              }
               @for (vendor of filterOptions().vendors; track vendor) {
-                @if (vendor !== filters().vendor) {
-                  <option [value]="vendor">{{ vendor }}</option>
-                }
+                <option [value]="vendor">{{ vendor }}</option>
               }
             </select></label
           >
@@ -167,13 +162,8 @@ type SortKey =
               (change)="updateFilter('product', $any($event.target).value)"
             >
               <option value="">All products</option>
-              @if (selectedProduct(); as selectedProduct) {
-                <option [value]="selectedProduct" [selected]="true">{{ selectedProduct }}</option>
-              }
               @for (product of filterOptions().products; track product) {
-                @if (product !== filters().product) {
-                  <option [value]="product">{{ product }}</option>
-                }
+                <option [value]="product">{{ product }}</option>
               }
             </select></label
           >
@@ -183,13 +173,8 @@ type SortKey =
               (change)="updateFilter('status', $any($event.target).value)"
             >
               <option value="">All statuses</option>
-              @if (selectedStatus(); as selectedStatus) {
-                <option [value]="selectedStatus.value" [selected]="true">{{ selectedStatus.label }}</option>
-              }
               @for (status of filterOptions().statuses; track status.value) {
-                @if (status.value !== filters().status) {
-                  <option [value]="status.value">{{ status.label }}</option>
-                }
+                <option [value]="status.value">{{ status.label }}</option>
               }
             </select></label
           >
@@ -201,20 +186,13 @@ type SortKey =
               "
             >
               <option value="">All assignees</option>
-              @if (selectedAssignee(); as selectedAssignee) {
-                <option [value]="selectedAssignee.userId" [selected]="true">
-                  {{ selectedAssignee.username }}
-                </option>
-              }
               @for (
                 assignee of filterOptions().assignees;
                 track assignee.userId
               ) {
-                @if (assignee.userId !== filters().assigneeUserId) {
-                  <option [value]="assignee.userId">
-                    {{ assignee.username }}
-                  </option>
-                }
+                <option [value]="assignee.userId">
+                  {{ assignee.username }}
+                </option>
               }
             </select></label
           >
@@ -224,13 +202,8 @@ type SortKey =
               (change)="updateFilter('risk', $any($event.target).value)"
             >
               <option value="">All risk levels</option>
-              @if (selectedRisk(); as selectedRisk) {
-                <option [value]="selectedRisk.value" [selected]="true">{{ selectedRisk.label }}</option>
-              }
               @for (risk of filterOptions().risks; track risk.value) {
-                @if (risk.value !== filters().risk) {
-                  <option [value]="risk.value">{{ risk.label }}</option>
-                }
+                <option [value]="risk.value">{{ risk.label }}</option>
               }
             </select></label
           >
@@ -284,7 +257,7 @@ type SortKey =
               </th>
               <th>
                 <button type="button" (click)="sortBy('risk')">
-                  Risk <span [class]="sortClass('risk')"></span>
+                  Inherent Risk <span [class]="sortClass('risk')"></span>
                 </button>
               </th>
               <th>
@@ -331,12 +304,7 @@ type SortKey =
                     }}</span>
                   </td>
                   <td>
-                    <span class="risk" [class]="row.risk"
-                      >{{ formatRisk(row.risk) }}
-                      @if (row.riskScore !== null) {
-                        <small>{{ displayRiskScore(row.riskScore) }}%</small>
-                      }
-                    </span>
+                    <span class="risk" [class]="row.risk">{{ formatRisk(row.risk) }}</span>
                   </td>
                   <td>
                     <div class="progress-cell">
@@ -462,38 +430,6 @@ export class WorkspaceComponent implements OnInit {
       default: return '';
     }
   });
-  readonly selectedVendor = computed(() => this.filters().vendor || null);
-  readonly selectedProduct = computed(() => this.filters().product || null);
-  readonly selectedStatus = computed(() => {
-    const value = this.filters().status;
-    if (!value) return null;
-    return this.filterOptions().statuses.find((status) => status.value === value)
-      ?? { value, label: this.formatStatus(value) };
-  });
-  readonly selectedRisk = computed(() => {
-    const value = this.filters().risk;
-    if (!value) return null;
-    return this.filterOptions().risks.find((risk) => risk.value === value)
-      ?? { value, label: this.formatRisk(value) };
-  });
-  readonly selectedAssignee = computed(() => {
-    const assigneeUserId = this.filters().assigneeUserId;
-    if (!assigneeUserId) return null;
-
-    const filterOption = this.filterOptions().assignees.find(
-      (assignee) => assignee.userId === assigneeUserId,
-    );
-    if (filterOption) return filterOption;
-
-    const matchingRow = this.rows().find(
-      (row) => row.assigneeUserId === assigneeUserId,
-    );
-    return {
-      userId: assigneeUserId,
-      username: matchingRow?.assignedTo || 'Selected assignee',
-    };
-  });
-
   ngOnInit(): void {
     // The request register is the primary content, so never wait for cards or filter metadata.
     this.loadRequests();
@@ -612,10 +548,6 @@ export class WorkspaceComponent implements OnInit {
     return value === "not_assessed"
       ? "Not assessed"
       : value.charAt(0).toUpperCase() + value.slice(1);
-  }
-  displayRiskScore(score: number): number {
-    const whole = Math.floor(score);
-    return score - whole < 0.5 ? whole : Math.ceil(score);
   }
 
   private updateFilters(changes: Partial<DashboardSarRequestFilters>): void {
