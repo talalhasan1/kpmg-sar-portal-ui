@@ -494,6 +494,26 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect(api.calculateCalls).toBe(0);
   });
 
+  it('updates the overview inherent-risk card from the inherent-risk API response', () => {
+    api.inherentRiskResponse = {
+      ...inherentRisk(),
+      status: 'completed',
+      analysisRunId: 'risk-run-2',
+      inherentRisk: { level: 'high', label: 'High', highRiskQuestionCount: 3, sourceText: 'Updated risk.' }
+    };
+    component.details.set({
+      ...assessmentDetails('AWAITING_CHECKLIST_REVIEW', 2),
+      risk: { latestRunId: 'risk-run-2', latestRunStatus: 'completed', riskRunId: 'risk-run-2', level: 'not_assessed', score: null, highRiskQuestionCount: 0, executiveSummary: null, errorSummary: null, startedAt: null, completedAt: null, calculatedAt: null }
+    });
+
+    component.loadInherentRisk();
+    fixture.detectChanges();
+
+    expect(component.details()?.risk?.level).toBe('high');
+    expect(component.details()?.risk?.highRiskQuestionCount).toBe(3);
+    expect(fixture.nativeElement.querySelector('.sar-overview-risk strong')?.textContent.trim()).toBe('High');
+  });
+
   it('makes a different owner and sar.admin read-only while preserving local mode writes', () => {
     auth.enabled = true;
     component.details.set(ownedDetails('INTAKE_SAVED', 'different-owner'));

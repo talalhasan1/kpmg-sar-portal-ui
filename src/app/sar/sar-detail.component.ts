@@ -619,7 +619,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   private isVendorReputationReadableStatus(status: string): boolean {
     return ['completed', 'completed_with_limitations', 'awaiting_hitl_review'].includes(status);
   }
-  loadInherentRisk(): void { const id = this.assessmentId(); if (!id) return; this.loadingInherentRisk.set(true); this.inherentRiskError.set(''); this.api.getInherentRisk(id).pipe(finalize(() => this.loadingInherentRisk.set(false))).subscribe({ next: (risk: InherentRiskResponse) => this.inherentRisk.set(risk), error: () => this.inherentRiskError.set('Inherent risk analysis could not be loaded.') }); }
+  loadInherentRisk(): void { const id = this.assessmentId(); if (!id) return; this.loadingInherentRisk.set(true); this.inherentRiskError.set(''); this.api.getInherentRisk(id).pipe(finalize(() => this.loadingInherentRisk.set(false))).subscribe({ next: (risk: InherentRiskResponse) => { this.inherentRisk.set(risk); this.syncDetailsRisk(risk); }, error: () => this.inherentRiskError.set('Inherent risk analysis could not be loaded.') }); }
   loadReportPreview(): void { const id = this.assessmentId(); if (!id) return; this.loadingReportPreview.set(true); this.reportPreviewError.set(''); this.api.getReportPreview(id).pipe(finalize(() => this.loadingReportPreview.set(false))).subscribe({ next: report => this.reportPreview.set(report), error: () => this.reportPreviewError.set('The report preview could not be loaded.') }); }
   loadChecklist(): void {
     const id = this.assessmentId();
@@ -939,6 +939,24 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       ...current,
       items: current.items.map(item => item.itemId === updatedItem.itemId ? updatedItem : item)
     } : current);
+  }
+  private syncDetailsRisk(risk: InherentRiskResponse): void {
+    this.details.update(details => details ? {
+      ...details,
+      risk: {
+        latestRunId: risk.analysisRunId || details.risk?.latestRunId || null,
+        latestRunStatus: risk.status || details.risk?.latestRunStatus || null,
+        riskRunId: details.risk?.riskRunId || risk.analysisRunId || null,
+        level: risk.inherentRisk.level,
+        score: details.risk?.score ?? null,
+        highRiskQuestionCount: risk.inherentRisk.highRiskQuestionCount,
+        executiveSummary: risk.executiveSummary.text,
+        errorSummary: details.risk?.errorSummary || null,
+        startedAt: details.risk?.startedAt || null,
+        completedAt: details.risk?.completedAt || null,
+        calculatedAt: details.risk?.calculatedAt || null
+      }
+    } : details);
   }
   private currentWorkflowState(): string | null {
     return this.details()?.workflow?.currentState || this.checklist()?.workflowState || null;
