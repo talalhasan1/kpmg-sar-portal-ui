@@ -4564,6 +4564,29 @@ body:has(.sar-detail-page) {
 .vendor-effective-status small { color:#6a8296; font-size:11px; }
 @media (max-width: 700px) { .vendor-certification-details, .vendor-hitl-card .vendor-trust-urls, .vendor-hitl-card .vendor-remarks { margin-left:14px; margin-right:14px; } }
 
+/* Vendor Reputation HITL: compact certification evidence and review hierarchy. */
+.vendor-hitl-card .vendor-trust-urls { gap:7px; margin-top:14px; margin-bottom:14px; }
+.vendor-hitl-card .vendor-trust-urls > span { font-size:12px; }
+.vendor-hitl-card .vendor-trust-urls > small { color:#607d93; font-size:11px; line-height:1.35; }
+.vendor-hitl-card .vendor-url-row input { width:100%; max-width:560px; }
+.vendor-hitl-card .vendor-url-actions { justify-content:space-between; }
+.vendor-hitl-card .vendor-url-actions .vendor-primary-button { margin-left:auto; }
+.vendor-hitl-card .vendor-secondary-button { padding:7px 9px; }
+.vendor-certification-details { gap:12px; }
+.vendor-certification-detail { padding:14px; }
+.vendor-certification-detail h3 { margin-bottom:10px; padding-bottom:9px; }
+.vendor-certification-observations { display:grid; gap:9px; margin-bottom:0; }
+.vendor-certification-observation { display:grid; gap:5px; padding-bottom:9px; border-bottom:1px solid #e1e9ef; }
+.vendor-certification-observation:last-child { padding-bottom:0; border-bottom:0; }
+.vendor-certification-observation-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.vendor-certification-observation-heading > span { color:#607286; font-size:11px; font-weight:700; }
+.vendor-certification-observation .certification-status { width:max-content; }
+.vendor-certification-observation small { color:#6a8296; font-size:11px; line-height:1.35; }
+.vendor-reviewer-decision { margin-top:10px; padding:10px 0; border-top:1px solid #dce7ee; border-bottom:1px solid #dce7ee; }
+.vendor-reviewer-decision > span { color:#365b77; font-size:12px; }
+.vendor-reviewer-decision select { width:100%; min-width:0; font-size:12px; }
+@media (max-width:700px) { .vendor-hitl-card .vendor-url-actions .vendor-primary-button { margin-left:0; } }
+
 
 /* Inherent Risk: compact combined certification badges */
 .vendor-summary-certifications { gap:8px; }
@@ -4595,7 +4618,10 @@ body:has(.sar-detail-page) {
 :root[data-theme='dark'] .vendor-certification-detail { background:#10283a !important; border-color:#315b73 !important; color:#d9ebf5 !important; box-shadow:none !important; }
 :root[data-theme='dark'] .vendor-certification-detail h3 { border-color:#315b73 !important; color:#eef8fc !important; }
 :root[data-theme='dark'] .vendor-certification-detail label > span,
+:root[data-theme='dark'] .vendor-certification-observation-heading > span,
 :root[data-theme='dark'] .vendor-effective-status > span { color:#bfd5e3 !important; }
+:root[data-theme='dark'] .vendor-certification-observation { border-color:#315b73 !important; }
+:root[data-theme='dark'] .vendor-certification-observation small { color:#8fb2c7 !important; }
 :root[data-theme='dark'] .vendor-effective-status small { color:#8fb2c7 !important; }
 :root[data-theme='dark'] .vendor-hitl-card .vendor-trust-urls > span,
 :root[data-theme='dark'] .vendor-hitl-card .vendor-trust-urls small,
