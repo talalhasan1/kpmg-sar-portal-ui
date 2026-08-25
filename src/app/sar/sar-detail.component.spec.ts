@@ -203,6 +203,25 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect((fixture.nativeElement.querySelector('.report-download-button') as HTMLButtonElement).disabled).toBeTrue();
   });
 
+  it('renders the inherent risk report preview headings', () => {
+    component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 2));
+
+    component.selectTab('Assessment Report');
+    fixture.detectChanges();
+
+    const previewHeader = fixture.nativeElement.querySelector('.report-preview-header') as HTMLElement;
+    const documentTitle = fixture.nativeElement.querySelector('.report-document-title') as HTMLElement;
+
+    expect((previewHeader.querySelector('h2') as HTMLElement).textContent?.trim()).toBe('Inherent Risk Report');
+    expect(previewHeader.querySelector('.section-kicker')).toBeNull();
+    expect(previewHeader.textContent).not.toContain('Board-ready Initial SAR Report');
+    expect(previewHeader.textContent).not.toContain('Residual Risk is intentionally excluded.');
+    expect((documentTitle.querySelector('h1') as HTMLElement).textContent?.trim()).toBe('Inherent Risk Report');
+    expect(documentTitle.textContent).toContain('KPMG CANADA');
+    expect(documentTitle.textContent).not.toContain('Pre-Final Security Assessment Report');
+    expect(documentTitle.querySelector(':scope > span')).toBeNull();
+  });
+
   it('keeps report preview enabled through validation, generation, and completed states', () => {
     [
       'AWAITING_CHECKLIST_REVIEW',
