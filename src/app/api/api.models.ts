@@ -12,6 +12,83 @@ export interface ActiveIntakeQuestionnaire { intakeQuestionnaireVersionId: strin
 export interface AssessmentResponseInput { questionId: string; selectedOptionId?: string; answerValue?: string; }
 export interface AssessmentCreateRequest { intakeQuestionnaireVersionId: string; triageQuestionnaireVersionId: string; technologyName: string; vendorName: string; productName: string; responses: AssessmentResponseInput[]; }
 export interface AssessmentCreateResponse { assessmentId: string; workflowId: string; status: 'INTAKE_SAVED'; }
+export type QuestionnaireType = 'intake' | 'triage';
+export type QuestionnaireVersionStatus = 'draft' | 'active' | 'retired';
+
+export interface QuestionnaireOption {
+  optionId: string;
+  optionCode: string;
+  optionLabel: string;
+  displayOrder: number;
+  riskWeight: number | null;
+  riskBand?: string | null;
+  riskSignal?: string | null;
+}
+
+export interface ManagedQuestionnaireQuestion {
+  questionId: string;
+  questionCode: string;
+  questionText: string;
+  responseType: 'text' | 'single_select';
+  isRequired: boolean;
+  sectionCode: string | null;
+  questionOrder: number;
+  riskDomain: string | null;
+  questionWeight: number | null;
+  whyItMatters: string | null;
+  isVisible: boolean;
+  options: QuestionnaireOption[];
+}
+
+export interface QuestionnaireVersion {
+  questionnaireVersionId: string;
+  questionnaireType: QuestionnaireType;
+  version: string;
+  status: QuestionnaireVersionStatus;
+  basedOnVersionId: string | null;
+  lockVersion: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  publishedAt: string | null;
+  lowRiskThresholdPct: number | null;
+  mediumRiskThresholdPct: number | null;
+  maximumPossibleScore?: number | null;
+  questions: ManagedQuestionnaireQuestion[];
+}
+
+export interface QuestionnaireVersionSummary {
+  questionnaireVersionId: string;
+  questionnaireType: QuestionnaireType;
+  version: string;
+  status: QuestionnaireVersionStatus;
+  createdAt: string | null;
+  publishedAt: string | null;
+}
+
+export interface QuestionnaireDraftValidation {
+  valid: boolean;
+  questionnaireVersionId: string;
+  lockVersion: number;
+  questionCount: number;
+  maximumPossibleScore: number | null;
+  lowRiskThresholdPct: number | null;
+  mediumRiskThresholdPct: number | null;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface QuestionnaireQuestionInput {
+  expectedLockVersion: number;
+  questionText: string;
+  responseType?: 'text' | 'single_select';
+  isRequired?: boolean;
+  sectionCode?: string | null;
+  questionOrder: number;
+  riskDomain?: string | null;
+  questionWeight?: number | null;
+  whyItMatters?: string | null;
+  options: Array<{ optionId?: string; optionLabel: string; displayOrder: number; riskWeight?: number | null }>;
+}
 export interface CurrentUserProfile {
   userId: string;
   username: string;

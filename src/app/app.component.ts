@@ -21,6 +21,7 @@ import { ThemeService } from './theme.service';
 
       <nav>
         <a routerLink="/workspace">Workspace</a>
+        @if (auth.isAdmin()) { <a routerLink="/settings/questionnaires">Settings</a> }
       </nav>
 
       <div #globalSearch class="global-search" [class.is-open]="globalSearchOpen()">

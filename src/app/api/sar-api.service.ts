@@ -35,7 +35,12 @@ import {
   VerifyTrustCenterResponse,
   SubmitVendorHitlReviewRequest,
   SubmitVendorHitlReviewResponse,
-  VendorReputationView
+  VendorReputationView,
+  QuestionnaireDraftValidation,
+  QuestionnaireQuestionInput,
+  QuestionnaireType,
+  QuestionnaireVersion,
+  QuestionnaireVersionSummary
 } from './api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -43,6 +48,53 @@ export class SarApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiBaseUrl.replace(/\/$/, '');
 
+  getQuestionnaireVersions(type: QuestionnaireType): Observable<QuestionnaireVersionSummary[]> {
+    return this.http.get<QuestionnaireVersionSummary[]>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/versions`);
+  }
+
+  getActiveQuestionnaire(type: QuestionnaireType): Observable<QuestionnaireVersion> {
+    return this.http.get<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/active`);
+  }
+
+  getQuestionnaireDraft(type: QuestionnaireType): Observable<QuestionnaireVersion> {
+    return this.http.get<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft`);
+  }
+
+  createQuestionnaireDraft(type: QuestionnaireType): Observable<QuestionnaireVersion> {
+    return this.http.post<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft`, {});
+  }
+
+  discardQuestionnaireDraft(type: QuestionnaireType, expectedLockVersion: number): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft`, { params: new HttpParams().set('expectedLockVersion', expectedLockVersion) });
+  }
+
+  createDraftQuestion(type: QuestionnaireType, payload: QuestionnaireQuestionInput): Observable<QuestionnaireVersion> {
+    return this.http.post<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/questions`, payload);
+  }
+
+  updateDraftQuestion(type: QuestionnaireType, questionId: string, payload: QuestionnaireQuestionInput): Observable<QuestionnaireVersion> {
+    return this.http.put<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/questions/${questionId}`, payload);
+  }
+
+  deleteDraftQuestion(type: QuestionnaireType, questionId: string, expectedLockVersion: number): Observable<QuestionnaireVersion> {
+    return this.http.delete<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/questions/${questionId}`, { params: new HttpParams().set('expectedLockVersion', expectedLockVersion) });
+  }
+
+  updateTriageDraftScoring(payload: { expectedLockVersion: number; lowRiskThresholdPct: number; mediumRiskThresholdPct: number }): Observable<QuestionnaireVersion> {
+    return this.http.put<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/triage/draft/scoring`, payload);
+  }
+
+  validateQuestionnaireDraft(type: QuestionnaireType, expectedLockVersion: number): Observable<QuestionnaireDraftValidation> {
+    return this.http.post<QuestionnaireDraftValidation>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/validate`, { expectedLockVersion });
+  }
+
+  publishQuestionnaireDraft(type: QuestionnaireType, expectedLockVersion: number): Observable<QuestionnaireVersion> {
+    return this.http.post<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/publish`, { expectedLockVersion });
+  }
+
+  getTriageRiskDomains(): Observable<string[]> {
+    return this.http.get<string[]>(`${this.baseUrl}/api/v1/admin/questionnaires/triage/risk-domains`);
+  }
   getActiveIntakeQuestionnaire(): Observable<ActiveIntakeQuestionnaire> {
     return this.http.get<ActiveIntakeQuestionnaire>(`${this.baseUrl}/api/v1/questionnaires/intake/active`);
   }
