@@ -87,7 +87,7 @@ export interface QuestionnaireQuestionInput {
   riskDomain?: string | null;
   questionWeight?: number | null;
   whyItMatters?: string | null;
-  options: Array<{ optionId?: string; optionLabel: string; displayOrder: number; riskWeight?: number | null }>;
+  options: Array<{ optionId?: string; optionLabel: string; displayOrder: number; riskWeight?: number }>;
 }
 export interface CurrentUserProfile {
   userId: string;

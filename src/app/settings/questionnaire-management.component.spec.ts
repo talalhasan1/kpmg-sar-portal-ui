@@ -68,6 +68,32 @@ describe('QuestionnaireManagementComponent', () => {
     expect(question.questionWeight).toBe(1);
     expect(question.sectionCode).toBe('triage');
   });
+
+  it('omits non-scoring fields from Intake option payloads', () => {
+    component.draft = questionnaire('draft');
+    const payload = (component as any).questionPayload({
+      questionId: '', questionCode: '', questionText: 'Does the solution use SSO?', responseType: 'single_select', isRequired: true,
+      sectionCode: 'security_access', questionOrder: 1, riskDomain: null, questionWeight: null, whyItMatters: null, isVisible: true,
+      options: [{ optionId: 'option-1', optionCode: 'yes', optionLabel: 'Yes', displayOrder: 1, riskWeight: null, riskBand: 'low', riskSignal: 'Not used for Intake.' }]
+    });
+
+    expect(payload.options[0]).toEqual({ optionId: 'option-1', optionLabel: 'Yes', displayOrder: 1 });
+    expect(Object.prototype.hasOwnProperty.call(payload.options[0], 'riskWeight')).toBeFalse();
+    expect(Object.prototype.hasOwnProperty.call(payload.options[0], 'riskBand')).toBeFalse();
+    expect(Object.prototype.hasOwnProperty.call(payload.options[0], 'riskSignal')).toBeFalse();
+  });
+
+  it('keeps riskWeight in Triage option payloads', () => {
+    component.type = 'triage';
+    component.draft = questionnaire('draft');
+    const payload = (component as any).questionPayload({
+      questionId: '', questionCode: '', questionText: 'Is privileged access required?', responseType: 'single_select', isRequired: true,
+      sectionCode: 'triage', questionOrder: 1, riskDomain: 'Access Control', questionWeight: 4, whyItMatters: null, isVisible: true,
+      options: [{ optionId: '', optionCode: '', optionLabel: 'Yes', displayOrder: 1, riskWeight: 5 }]
+    });
+
+    expect(payload.options[0]).toEqual({ optionLabel: 'Yes', displayOrder: 1, riskWeight: 5 });
+  });
 });
 
 function questionnaire(status: 'active' | 'draft'): QuestionnaireVersion {
