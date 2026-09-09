@@ -171,7 +171,10 @@ export class QuestionnaireManagementComponent implements OnInit {
   formatName(value: string | null): string { return (value || '').replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()); }
 
   private questionPayload(question: ManagedQuestionnaireQuestion): QuestionnaireQuestionInput {
-    const options = question.responseType === 'single_select' ? question.options.map(option => ({ optionId: option.optionId || undefined, optionLabel: option.optionLabel.trim(), displayOrder: Number(option.displayOrder), riskWeight: this.type === 'triage' ? Number(option.riskWeight) : null })) : [];
+    const options = question.responseType === 'single_select' ? question.options.map(option => {
+      const optionPayload = { ...(option.optionId ? { optionId: option.optionId } : {}), optionLabel: option.optionLabel.trim(), displayOrder: Number(option.displayOrder) };
+      return this.type === 'triage' ? { ...optionPayload, riskWeight: Number(option.riskWeight) } : optionPayload;
+    }) : [];
     return { expectedLockVersion: this.draft!.lockVersion, questionText: question.questionText.trim(), responseType: this.type === 'intake' ? question.responseType : undefined, isRequired: this.type === 'intake' ? question.isRequired : undefined, sectionCode: this.type === 'intake' ? question.sectionCode : undefined, questionOrder: Number(question.questionOrder), riskDomain: this.type === 'triage' ? question.riskDomain : undefined, questionWeight: this.type === 'triage' ? Number(question.questionWeight) : undefined, whyItMatters: this.type === 'triage' ? (question.whyItMatters || '').trim() || null : undefined, options };
   }
   private run(request: () => Observable<unknown>, success: string): void {
@@ -183,7 +186,20 @@ export class QuestionnaireManagementComponent implements OnInit {
       ? 'This draft was changed by another administrator. The latest version has been reloaded; reapply your change before saving.'
       : error instanceof HttpErrorResponse && error.status === 403
         ? 'You do not have permission to manage questionnaires.'
-        : fallback;
+        : this.backendErrorMessage(error) || fallback;
     if (error instanceof HttpErrorResponse && error.status === 409) this.load(true);
+  }
+  private backendErrorMessage(error: unknown): string | null {
+    if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object') return null;
+    const body = error.error as { message?: unknown; detail?: unknown };
+    if (typeof body.message === 'string' && body.message.trim()) return body.message;
+    if (typeof body.detail === 'string' && body.detail.trim()) return body.detail;
+    if (Array.isArray(body.detail)) {
+      const message = body.detail
+        .map(item => item && typeof item === 'object' && 'msg' in item && typeof item.msg === 'string' ? item.msg : null)
+        .find((item): item is string => !!item);
+      return message || null;
+    }
+    return null;
   }
 }
