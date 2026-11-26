@@ -10,6 +10,7 @@ import { EntraAuthService } from '../auth/entra-auth.service';
 
 interface IntakeQuestionDraft {
   selectedOptionId: string | null;
+  selectedOptionIds: string[];
   answerValue: string;
 }
 interface ChecklistItemDraft {
@@ -124,13 +125,13 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                           </div>
                         </div>
                         <span class="response-count">
-                          {{ section.questions.length }}
-                          {{ section.questions.length === 1 ? 'response' : 'responses' }}
+                          {{ visibleQuestions(section.questions).length }}
+                          {{ visibleQuestions(section.questions).length === 1 ? 'response' : 'responses' }}
                         </span>
                       </header>
 
                       <div class="intake-answer-grid">
-                        @for (question of section.questions; track question.questionId) {
+                        @for (question of visibleQuestions(section.questions); track question.questionId) {
                           <article class="intake-answer-card" [class.is-editing]="canEditIntakeDraft()">
                             <div class="intake-answer-question">
                               <p>{{ question.label }}</p>
@@ -145,7 +146,14 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                             </div>
                             @if (canEditIntakeDraft()) {
                               <div class="intake-answer-editor">
-                                @if (question.options?.length) {
+                                @if (question.responseType === 'multi_select') {
+                                  <label>Choose all that apply</label>
+                                  <div class="intake-multi-select">
+                                    @for (option of question.options; track option.optionId) {
+                                      <label><input type="checkbox" [checked]="selectedOptionIdsFor(question).includes(option.optionId)" (change)="saveMultiSelectOption(question, option.optionId, $any($event.target).checked)"> <span>{{ option.optionLabel }}</span></label>
+                                    }
+                                  </div>
+                                } @else if (question.options?.length) {
                                   <label [for]="'answer-' + question.questionId">Select an answer</label>
                                   <select [id]="'answer-' + question.questionId" (change)="saveOption(question, $any($event.target).value || null)">
                                     <option value="" [selected]="!selectedOptionIdFor(question)">Select an answer</option>
@@ -372,6 +380,8 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   private readonly router = inject(Router);
   private readonly destroy$ = new Subject<void>();
   private readonly textSaveTimers = new Map<string, number>();
+  private readonly pendingAnswerSaves = new Map<string, IntakeOverviewQuestion>();
+  private savingAnswer = false;
   private vendorReputationPollingSubscription: Subscription | null = null;
   readonly tabs = ['Intake Overview', 'Inherent Risk', 'Checklist', 'Assessment Report'];
   readonly activeTab = signal('Intake Overview');
@@ -425,8 +435,10 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     const overview = this.intake();
     if (!overview) return false;
     return [...overview.sections.flatMap(section => section.questions), ...overview.triage]
-      .filter(question => question.required)
-      .every(question => question.options?.length
+      .filter(question => question.required && this.isQuestionApplicable(question))
+      .every(question => question.responseType === 'multi_select'
+        ? question.selectedOptionIds.length > 0
+        : question.options?.length
         ? !!question.selectedOptionId
         : !!(question.answerValue?.trim() || question.answer?.trim()));
   });
@@ -440,7 +452,9 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     return Object.entries(this.questionDrafts()).some(([questionId, draft]) => {
       const question = persistedQuestions.get(questionId);
       if (!question) return true;
-      return question.options?.length
+      return question.responseType === 'multi_select'
+        ? !this.sameOptionIds(draft.selectedOptionIds, question.selectedOptionIds)
+        : question.options?.length
         ? draft.selectedOptionId !== question.selectedOptionId
         : draft.answerValue.trim() !== (question.answerValue || question.answer || '').trim();
     });
@@ -534,7 +548,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
           this.checklistNotice.set('The document checklist is not available yet.');
         }
       },
-      error: () => this.error.set('Check that the assessment exists and that the backend is running on http://127.0.0.1:8000.')
+      error: () => this.error.set('Unable to load the assessment. Refresh the page or contact support if the problem continues.')
     });
   }
   loadIntakeOverview(): void { const id = this.assessmentId(); if (!id) return; this.loadingIntake.set(true); this.intakeError.set(''); this.api.getIntakeOverview(id).pipe(finalize(() => this.loadingIntake.set(false))).subscribe({ next: (overview: IntakeOverview) => { this.intake.set(overview); this.initializeQuestionDrafts(overview); this.loadVendorReputationSummary(); }, error: () => this.intakeError.set('Submitted intake responses could not be loaded.') }); }
@@ -716,25 +730,33 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     } catch { /* Use the HTTP status fallback below. */ }
     return error.statusText || `The report download failed (HTTP ${error.status || 'unknown'}).`;
   }
-  answerFor(question: IntakeOverviewQuestion): string { const option = question.options?.find((item: IntakeOverviewQuestionOption) => item.optionId === question.selectedOptionId)?.optionLabel; return question.answerValue || question.answer || option || ''; }
+  answerFor(question: IntakeOverviewQuestion): string {
+    if (question.responseType === 'multi_select') return question.options.filter(option => question.selectedOptionIds.includes(option.optionId)).map(option => option.optionLabel).join(', ');
+    const option = question.options?.find((item: IntakeOverviewQuestionOption) => item.optionId === question.selectedOptionId)?.optionLabel;
+    return question.answerValue || question.answer || option || '';
+  }
   draftFor(question: IntakeOverviewQuestion): IntakeQuestionDraft {
     const draft = this.questionDrafts()[question.questionId];
     const selectedOptionId = draft?.selectedOptionId && question.options.some(option => option.optionId === draft.selectedOptionId)
       ? draft.selectedOptionId
       : question.selectedOptionId;
-    return { selectedOptionId, answerValue: draft?.answerValue ?? question.answerValue ?? question.answer ?? '' };
+    const selectedOptionIds = (draft?.selectedOptionIds ?? question.selectedOptionIds ?? []).filter(optionId => question.options.some(option => option.optionId === optionId));
+    return { selectedOptionId, selectedOptionIds, answerValue: draft?.answerValue ?? question.answerValue ?? question.answer ?? '' };
   }
   currentUrl(): string { return this.router.url; }
   selectedOptionIdFor(question: IntakeOverviewQuestion): string | null {
     return this.draftFor(question).selectedOptionId;
   }
-  setDraftOption(questionId: string, selectedOptionId: string | null): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId, answerValue: drafts[questionId]?.answerValue || '' } })); }
-  setDraftAnswer(questionId: string, answerValue: string): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId: drafts[questionId]?.selectedOptionId ?? null, answerValue } })); }
+  selectedOptionIdsFor(question: IntakeOverviewQuestion): string[] { return this.draftFor(question).selectedOptionIds; }
+  setDraftOption(questionId: string, selectedOptionId: string | null): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId, selectedOptionIds: drafts[questionId]?.selectedOptionIds || [], answerValue: drafts[questionId]?.answerValue || '' } })); }
+  setDraftMultiOptions(questionId: string, selectedOptionIds: string[]): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId: drafts[questionId]?.selectedOptionId ?? null, selectedOptionIds, answerValue: drafts[questionId]?.answerValue || '' } })); }
+  setDraftAnswer(questionId: string, answerValue: string): void { this.questionDrafts.update(drafts => ({ ...drafts, [questionId]: { selectedOptionId: drafts[questionId]?.selectedOptionId ?? null, selectedOptionIds: drafts[questionId]?.selectedOptionIds || [], answerValue } })); }
   private initializeQuestionDrafts(overview: IntakeOverview): void {
     const drafts: Record<string, IntakeQuestionDraft> = {};
     for (const question of [...overview.sections.flatMap(section => section.questions), ...overview.triage]) {
       drafts[question.questionId] = {
         selectedOptionId: question.selectedOptionId,
+        selectedOptionIds: question.selectedOptionIds || [],
         answerValue: question.answerValue || question.answer || ''
       };
     }
@@ -743,6 +765,12 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   saveOption(question: IntakeOverviewQuestion, selectedOptionId: string | null): void {
     if (!this.canEditIntakeDraft()) return;
     this.setDraftOption(question.questionId, selectedOptionId);
+    this.saveAnswer(question);
+  }
+  saveMultiSelectOption(question: IntakeOverviewQuestion, optionId: string, selected: boolean): void {
+    if (!this.canEditIntakeDraft()) return;
+    const current = this.selectedOptionIdsFor(question);
+    this.setDraftMultiOptions(question.questionId, selected ? [...current, optionId] : current.filter(id => id !== optionId));
     this.saveAnswer(question);
   }
   queueTextSave(question: IntakeOverviewQuestion, answerValue: string): void {
@@ -879,24 +907,49 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   }
   saveAnswer(question: IntakeOverviewQuestion): void {
     if (!this.canEditIntakeDraft()) return;
-    const assessmentId = this.assessmentId(); const workflowVersion = this.details()?.workflow?.workflowVersion; const draft = this.draftFor(question);
     this.questionUpdateError.set(null);
+    this.pendingAnswerSaves.set(question.questionId, question);
+    this.drainAnswerSaveQueue();
+  }
+  private drainAnswerSaveQueue(): void {
+    if (this.savingAnswer || !this.pendingAnswerSaves.size) return;
+    const [questionId, question] = this.pendingAnswerSaves.entries().next().value as [string, IntakeOverviewQuestion];
+    const assessmentId = this.assessmentId(); const workflowVersion = this.details()?.workflow?.workflowVersion; const draft = this.draftFor(question);
     if (!assessmentId || workflowVersion === null || workflowVersion === undefined) {
       this.questionUpdateError.set({
         questionId: question.questionId,
         message: 'The assessment workflow version is unavailable. Refresh the page and try again.'
       });
+      this.pendingAnswerSaves.delete(questionId);
       return;
     }
-    const payload = question.options?.length
+    const payload = question.responseType === 'multi_select'
+      ? { selectedOptionIds: draft.selectedOptionIds, expectedWorkflowVersion: workflowVersion }
+      : question.options?.length
       ? { selectedOptionId: draft.selectedOptionId, expectedWorkflowVersion: workflowVersion }
       : { answerValue: draft.answerValue.trim() || null, expectedWorkflowVersion: workflowVersion };
+    this.savingAnswer = true;
     this.api.updateQuestionResponse(assessmentId, question.questionId, payload).subscribe({
-      next: (response: IntakeQuestionUpdateResponse) => { this.applyUpdatedAnswer(response); this.loadDetails(); },
+      next: (response: IntakeQuestionUpdateResponse) => {
+        this.pendingAnswerSaves.delete(questionId);
+        this.applyUpdatedAnswer(response);
+        this.clearInactiveQuestionDrafts();
+        for (const deletedQuestionId of response.deletedInactiveResponseQuestionIds) this.pendingAnswerSaves.delete(deletedQuestionId);
+        for (const pendingQuestion of this.pendingAnswerSaves.values()) {
+          if (!this.isQuestionApplicable(pendingQuestion)) this.pendingAnswerSaves.delete(pendingQuestion.questionId);
+        }
+        this.details.update(details => details?.workflow ? { ...details, workflow: { ...details.workflow, workflowVersion: response.workflowVersion } } : details);
+        this.loadDetails();
+        if (response.deletedInactiveResponseQuestionIds.length) this.loadIntakeOverview();
+        this.savingAnswer = false;
+        this.drainAnswerSaveQueue();
+      },
       error: (error: unknown) => {
+        this.savingAnswer = false;
         if (error instanceof HttpErrorResponse && error.status === 409) {
           this.textSaveTimers.forEach(timerId => window.clearTimeout(timerId));
           this.textSaveTimers.clear();
+          this.pendingAnswerSaves.clear();
           this.questionDrafts.set({});
           this.loadDetails();
           this.loadIntakeOverview();
@@ -906,10 +959,12 @@ export class SarDetailComponent implements OnDestroy, OnInit {
           });
           return;
         }
+        this.pendingAnswerSaves.delete(questionId);
         this.questionUpdateError.set({
           questionId: question.questionId,
           message: 'The answer could not be saved. Refresh the page and try again.'
         });
+        this.drainAnswerSaveQueue();
       }
     });
   }
@@ -919,21 +974,59 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       const updateQuestion = (question: IntakeOverviewQuestion): IntakeOverviewQuestion => {
         if (question.questionId !== response.questionId) return question;
         const selectedOption = question.options?.find(option => option.optionId === response.selectedOptionId);
-        return { ...question, selectedOptionId: response.selectedOptionId, answerValue: response.answerValue, answer: response.answerValue || selectedOption?.optionLabel || null };
+        const selectedOptions = question.options.filter(option => response.selectedOptionIds.includes(option.optionId)).map(option => option.optionLabel);
+        return { ...question, selectedOptionId: response.selectedOptionId, selectedOptionIds: response.selectedOptionIds, answerValue: response.answerValue, answer: response.answerValue || selectedOptions.join(', ') || selectedOption?.optionLabel || null };
       };
       return { ...overview, sections: overview.sections.map(section => ({ ...section, questions: section.questions.map(updateQuestion) })), triage: overview.triage.map(updateQuestion) };
     });
     this.questionDrafts.update(drafts => {
       const draft = drafts[response.questionId];
-      if (!draft) return drafts;
-      const matchesPersisted = draft.selectedOptionId === response.selectedOptionId
-        && (draft.answerValue || '').trim() === (response.answerValue || '').trim();
+      const matchesPersisted = !draft || (draft.selectedOptionId === response.selectedOptionId
+        && this.sameOptionIds(draft.selectedOptionIds, response.selectedOptionIds)
+        && (draft.answerValue || '').trim() === (response.answerValue || '').trim());
       if (!matchesPersisted) return drafts;
       const next = { ...drafts };
       delete next[response.questionId];
+      for (const deletedQuestionId of response.deletedInactiveResponseQuestionIds) delete next[deletedQuestionId];
       return next;
     });
   }
+  visibleQuestions(questions: IntakeOverviewQuestion[]): IntakeOverviewQuestion[] { return this.orderQuestions(questions).filter(question => this.isQuestionApplicable(question)); }
+  private isQuestionApplicable(question: IntakeOverviewQuestion): boolean {
+    if (!question.triggerOptionId) return true;
+    const overview = this.intake();
+    const allQuestions = overview ? [...overview.sections.flatMap(section => section.questions), ...overview.triage] : [];
+    const parent = allQuestions.find(item => item.questionId === question.parentQuestionId)
+      || allQuestions.find(item => item.options.some(option => option.optionId === question.triggerOptionId));
+    if (!parent || !this.isQuestionApplicable(parent)) return false;
+    const draft = this.draftFor(parent);
+    return parent.responseType === 'multi_select'
+      ? draft.selectedOptionIds.includes(question.triggerOptionId)
+      : draft.selectedOptionId === question.triggerOptionId;
+  }
+  private orderQuestions(questions: IntakeOverviewQuestion[]): IntakeOverviewQuestion[] {
+    const sorted = questions.slice().sort((a, b) => a.questionCode.localeCompare(b.questionCode));
+    const questionIdsInSection = new Set(sorted.map(question => question.questionId));
+    // Keep cross-section children in their configured section rather than dropping them while
+    // ordering a section whose parent question is elsewhere.
+    const childIds = new Set(sorted.filter(question => question.parentQuestionId && questionIdsInSection.has(question.parentQuestionId)).map(question => question.questionId));
+    const ordered: IntakeOverviewQuestion[] = [];
+    const append = (question: IntakeOverviewQuestion) => { ordered.push(question); sorted.filter(child => child.parentQuestionId === question.questionId).forEach(append); };
+    sorted.filter(question => !childIds.has(question.questionId)).forEach(append);
+    return ordered;
+  }
+  private clearInactiveQuestionDrafts(): void {
+    const overview = this.intake();
+    if (!overview) return;
+    this.questionDrafts.update(drafts => {
+      const next = { ...drafts };
+      for (const question of [...overview.sections.flatMap(section => section.questions), ...overview.triage]) {
+        if (!this.isQuestionApplicable(question)) delete next[question.questionId];
+      }
+      return next;
+    });
+  }
+  private sameOptionIds(first: string[], second: string[]): boolean { return first.length === second.length && first.every(id => second.includes(id)); }
   private replaceChecklistItem(updatedItem: DocumentChecklistItem): void {
     this.checklist.update(current => current ? {
       ...current,

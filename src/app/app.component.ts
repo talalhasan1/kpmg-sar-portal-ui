@@ -1,5 +1,5 @@
 import { Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal } from '@angular/core';
-import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { EntraAuthService } from './auth/entra-auth.service';
 import { Router } from '@angular/router';
 import { Subject, catchError, debounceTime, distinctUntilChanged, filter, of, switchMap, takeUntil, tap } from 'rxjs';
@@ -11,17 +11,17 @@ import { ThemeService } from './theme.service';
 @Component({
   selector: 'sar-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
     <header class="topbar">
       <a routerLink="/workspace" class="brand">
         <span class="brand-mark">KPMG</span>
-        <span>Security Assessment Requests</span>
+        <span>SAR</span>
       </a>
 
       <nav>
-        <a routerLink="/workspace">Workspace</a>
-        @if (auth.isAdmin()) { <a routerLink="/settings/questionnaires">Settings</a> }
+        <a routerLink="/workspace" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Workspace</a>
+        @if (auth.isAdmin()) { <a routerLink="/settings/questionnaires" routerLinkActive="active">Settings</a> }
       </nav>
 
       <div #globalSearch class="global-search" [class.is-open]="globalSearchOpen()">

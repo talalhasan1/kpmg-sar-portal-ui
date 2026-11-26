@@ -76,8 +76,10 @@ export class SarApiService {
     return this.http.put<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/questions/${questionId}`, payload);
   }
 
-  deleteDraftQuestion(type: QuestionnaireType, questionId: string, expectedLockVersion: number): Observable<QuestionnaireVersion> {
-    return this.http.delete<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/questions/${questionId}`, { params: new HttpParams().set('expectedLockVersion', expectedLockVersion) });
+  deleteDraftQuestion(type: QuestionnaireType, questionId: string, expectedLockVersion: number, confirmCascade = false): Observable<QuestionnaireVersion> {
+    let params = new HttpParams().set('expectedLockVersion', expectedLockVersion);
+    if (confirmCascade) params = params.set('confirmCascade', 'true');
+    return this.http.delete<QuestionnaireVersion>(`${this.baseUrl}/api/v1/admin/questionnaires/${type}/draft/questions/${questionId}`, { params });
   }
 
   updateTriageDraftScoring(payload: { expectedLockVersion: number; lowRiskThresholdPct: number; mediumRiskThresholdPct: number }): Observable<QuestionnaireVersion> {
