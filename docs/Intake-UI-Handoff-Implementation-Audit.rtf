@@ -1,0 +1,42 @@
+{\rtf1\ansi\deff0
+{\fonttbl{\f0 Calibri;}}
+\paperw12240\paperh15840\margl1440\margr1440\margt1440\margb1440
+\fs24
+\b KPMG SAR - Intake UI Handoff Implementation Audit\b0\par
+Audit date: 26 November 2026\par
+\par
+\b 1. Executive conclusion\b0\par
+The frontend implements the Intake questionnaire-management, New Request Intake, and existing SAR Intake integrations described in the backend handoff. Triage scoring remains separate. One deliberate presentation difference exists: a cross-section child renders in its configured section rather than directly under a parent in another section.\par
+\par
+\b 2. API and implementation status\b0\par
+PASS - POST /api/v1/admin/questionnaires/intake/draft creates an editable draft from the active questionnaire. Missing drafts are handled as an expected empty state.\par
+PASS - GET active and draft questionnaire endpoints read lock version, response type, requiredness, options, parentQuestionId, and triggerOptionId.\par
+PASS - Create and update draft question endpoints support text, dropdown, multi-select, requiredness, section, order, options, and conditional triggers. Intake option payloads omit scoring-only fields.\par
+PASS - Delete draft question sends expectedLockVersion and confirmation only when cascade is approved. Required Intake questions cannot be directly deleted.\par
+IMPLEMENTED - Draft validate and publish controls are wired. Local validation timed out and needs backend recheck. Publish was not executed because it is irreversible.\par
+PASS - New Request loads the active Intake definition, conditionally renders questions, and submits only applicable answers. Multi-select uses selectedOptionIds.\par
+PASS - Assessment creation uses Idempotency-Key.\par
+PASS - Existing Intake loads persisted answers and autosaves text, single-select, and multi-select answers using expectedWorkflowVersion.\par
+PASS - Inactive child-answer cleanup, stale-version handling, and deletedInactiveResponseQuestionIds handling are implemented.\par
+\par
+\b 3. Conditional-question behavior\b0\par
+Root questions are visible when included in the active questionnaire. A child appears only while its trigger option is selected and its parent is applicable. Multi-select parents can activate multiple branches. Hidden children have local draft answers cleared. Same-section children appear after their parent. Cross-section children appear in their configured section and are no longer dropped by ordering.\par
+\par
+\b 4. Mandatory-question behavior\b0\par
+An applicable mandatory child is enabled and contributes to the required-fields-remaining count. When its trigger is removed, it no longer contributes. New Request Save Draft intentionally permits incomplete answers in INTAKE_SAVED; required answers are enforced at later completion or risk-calculation stages.\par
+\par
+\b 5. Multi-select LOV behavior\b0\par
+The compact LOV stores a string array of selected option IDs. It allows multiple checkbox selections, summarizes selected values when closed, and uses the same selectedOptionIds array for visibility and submission.\par
+\par
+\b 6. View behavior and safeguards\b0\par
+There is no per-section display limit. Responsive layout changes columns but does not remove questions. A correctly configured question does not hide because of view constraints; it is intentionally absent only when its trigger is unselected, its parent is inactive, it is absent from the active version, or the existing Intake workflow is not editable.\par
+\par
+\b 7. Verification evidence\b0\par
+Production build, frontend/backend connectivity, and CORS passed. Active Intake v6 loaded with 47 questions. The Approved Cloud Provider conditional link was validated against live data. Controlled UAT draft create, update, required-delete protection, optional revert, and cleanup passed.\par
+\par
+\b 8. Remaining sign-off conditions\b0\par
+Re-test backend draft validation because it timed out during local UAT. Configure an Angular test target to execute existing spec files. Use a disposable test environment or assessment cleanup endpoint before persisted assessment creation testing.\par
+\par
+\b Final assessment\b0\par
+Required frontend integrations are implemented and ready for controlled review, subject to the listed verification conditions.\par
+}

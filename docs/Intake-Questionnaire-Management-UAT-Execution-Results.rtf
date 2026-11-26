@@ -1,0 +1,38 @@
+{\rtf1\ansi\deff0
+{\fonttbl{\f0 Calibri;}}
+\paperw12240\paperh15840\margl1440\margr1440\margt1440\margb1440
+\fs24
+\b Intake Questionnaire Management - UAT Execution Results\b0\par
+26 November 2026\par
+\par
+\b Environment\b0\par
+Frontend: http://127.0.0.1:4201\par
+Backend: http://127.0.0.1:8001\par
+Browser CORS: Passed (the frontend origin is allowed).\par
+\par
+\b Executed results\b0\par
+PASS - Production build completed. The existing bundle-size warning remains.\par
+PASS - Intake active questionnaire v6 loaded: 47 questions, including one cross-section conditional child.\par
+PASS - Conditional link verified: Enlist the cloud providers options is linked to Solution hosted by / Approved Cloud Provider.\par
+PASS - Cross-section child ordering defect fixed in New Request and SAR Detail; a child remains visible in its configured section when its parent belongs to another section.\par
+PASS - Existing Intake draft v7 was discarded with approved authorization; a clean v7 UAT draft was created.\par
+PASS - Created a UAT multi-select conditional child with three options, linked to Approved Cloud Provider.\par
+PASS - Updated the UAT question text and mandatory state.\par
+PASS - Required-question deletion safeguard returned REQUIRED_QUESTION_CANNOT_BE_DELETED as expected.\par
+PASS - Reverted the UAT question to optional and deleted it. Cleanup confirmed: zero UAT questions remain and the draft returned to 38 questions.\par
+PASS - Intake option create/update requests were sent without scoring-only fields; the backend accepted the payload.\par
+PASS - Expected missing-draft response is handled as a temporary in-page notice; the global error alert is suppressed.\par
+PASS - Compact multi-select LOV implementation preserves the selectedOptionIds array used for child visibility and submission.\par
+\par
+\b Not passed / follow-up\b0\par
+BLOCKED - Draft validation endpoint did not return within the test command timeout and needs backend investigation before sign-off.\par
+NOT EXECUTED - Assessment submission was not run because the local API exposes no assessment delete endpoint; executing it would leave persistent test data.\par
+NOT EXECUTED - Publish was not run because it is irreversible and would change the active questionnaire version.\par
+NOT EXECUTED - Angular unit specs could not be run because angular.json has no configured test target.\par
+\par
+\b Evidence notes\b0\par
+The local Questionnaire Management UI was opened in the default browser for visual review.\par
+\par
+\b Sign-off assessment\b0\par
+The verified frontend behaviors are ready for review. Customer sign-off should remain pending until the validation-endpoint timeout, automated test-runner configuration, and a safe assessment test-data cleanup strategy are resolved.\par
+}

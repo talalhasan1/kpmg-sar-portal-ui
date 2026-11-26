@@ -15,7 +15,7 @@ export const entraTokenInterceptor: HttpInterceptorFn = (request, next) => {
   if (!auth.isEnabled()) {
     return next(request).pipe(
       catchError(error => {
-        if (apiErrorNotification.canDisplayForCurrentRoute() && requestRoutePath === routePath(router.url)) apiErrorNotification.capture(error);
+        if (apiErrorNotification.canDisplayForCurrentRoute() && requestRoutePath === routePath(router.url) && !isExpectedMissingQuestionnaireDraft(request.url, error)) apiErrorNotification.capture(error);
         return throwError(() => error);
       })
     );
@@ -27,7 +27,7 @@ export const entraTokenInterceptor: HttpInterceptorFn = (request, next) => {
     ),
     catchError(error => {
       const isUnauthorized = error instanceof HttpErrorResponse && error.status === 401;
-      if (apiErrorNotification.canDisplayForCurrentRoute() && requestRoutePath === routePath(router.url)) {
+      if (apiErrorNotification.canDisplayForCurrentRoute() && requestRoutePath === routePath(router.url) && !isExpectedMissingQuestionnaireDraft(request.url, error)) {
         apiErrorNotification.capture(error, isUnauthorized);
       }
       if (isUnauthorized) {
@@ -54,4 +54,11 @@ function isApiRequest(requestUrl: string): boolean {
 
   return targetUrl.origin === apiUrl.origin
     && (basePath === '' || targetUrl.pathname === basePath || targetUrl.pathname.startsWith(`${basePath}/`));
+}
+
+function isExpectedMissingQuestionnaireDraft(requestUrl: string, error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse) || error.status !== 404) return false;
+  const path = new URL(requestUrl, window.location.origin).pathname;
+  return /\/api\/v1\/admin\/questionnaires\/(intake|triage)\/draft$/.test(path)
+    && error.error?.error?.code === 'QUESTIONNAIRE_DRAFT_NOT_FOUND';
 }

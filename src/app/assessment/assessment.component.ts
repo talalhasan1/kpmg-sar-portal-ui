@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription, finalize } from 'rxjs';
@@ -73,11 +73,22 @@ import { EntraAuthService } from '../auth/entra-auth.service';
               <p class="findings-restriction-notice" role="status">Findings are not applicable for a new technology. Select a production option in Solution to add findings.</p>
             }
             <div class="question-grid" [class.findings-grid]="section.sectionCode === 'findings'">
-              @for (question of section.questions; track question.questionId) {
+              @for (question of visibleQuestions(section.questions); track question.questionId) {
                 <div class="screenshot-question" [class.invalid-question]="controlFor(question).touched && controlFor(question).invalid">
                   <div class="question-meta"><label [attr.for]="question.questionId">{{ question.label }} @if (question.required) { <em>*</em> }</label><span class="domain-badge">{{ question.riskDomain || 'General' }}</span></div>
                   @if (question.responseType === 'single_select') {
                     <select [id]="question.questionId" [formControl]="controlFor(question)"><option value="">— Select —</option>@for (option of question.options; track option.optionId) { <option [value]="option.optionId">{{ option.optionLabel }}</option> }</select>
+                  } @else if (question.responseType === 'multi_select') {
+                    <div class="intake-multi-select" [class.is-open]="openMultiSelectQuestionId === question.questionId">
+                      <button type="button" class="intake-multi-select-trigger" [attr.aria-expanded]="openMultiSelectQuestionId === question.questionId" [attr.aria-controls]="'options-' + question.questionId" (click)="toggleMultiSelectMenu(question.questionId)"><span>{{ multiSelectSummary(question) }}</span><b aria-hidden="true">⌄</b></button>
+                      @if (openMultiSelectQuestionId === question.questionId) {
+                        <div class="intake-multi-select-menu" [id]="'options-' + question.questionId" role="listbox" [attr.aria-label]="question.label" aria-multiselectable="true">
+                          @for (option of question.options; track option.optionId) {
+                            <label><input type="checkbox" [checked]="isOptionSelected(question, option.optionId)" (change)="toggleOption(question, option.optionId, $any($event.target).checked)"> <span>{{ option.optionLabel }}</span></label>
+                          }
+                        </div>
+                      }
+                    </div>
                   } @else {
                     <textarea [id]="question.questionId" [formControl]="controlFor(question)" placeholder="Enter response..."></textarea>
                   }
@@ -98,8 +109,9 @@ export class AssessmentComponent implements OnDestroy, OnInit {
   readonly auth = inject(EntraAuthService);
   private readonly router = inject(Router);
   questionnaire: ActiveIntakeQuestionnaire | null = null;
-  questionnaireForm = new FormGroup<Record<string, FormControl<string>>>({});
+  questionnaireForm = new FormGroup<Record<string, FormControl>>({});
   loading = false; error = ''; success = '';
+  openMultiSelectQuestionId: string | null = null;
   private findingsAvailabilitySubscription: Subscription | null = null;
 
   ngOnInit(): void {
@@ -107,18 +119,18 @@ export class AssessmentComponent implements OnDestroy, OnInit {
     this.api.getActiveIntakeQuestionnaire().pipe(finalize(() => this.loading = false)).subscribe({
       next: q => {
         this.questionnaire = q;
-        const controls: Record<string, FormControl<string>> = {
+        const controls: Record<string, FormControl> = {
           technologyName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
           vendorName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
           productName: new FormControl('', { nonNullable: true, validators: [Validators.required] })
         };
         for (const question of this.allQuestions) {
-          controls[question.questionId] = new FormControl('', { nonNullable: true, validators: question.required ? Validators.required : [] });
+          controls[question.questionId] = new FormControl(question.responseType === 'multi_select' ? [] : '', { nonNullable: true, validators: question.required ? Validators.required : [] });
         }
         this.questionnaireForm = new FormGroup(controls);
-        this.watchFindingsAvailability();
+        this.watchQuestionAvailability();
       },
-      error: () => this.error = 'The active questionnaire could not be loaded. Check that the backend is running on http://127.0.0.1:8000.'
+      error: () => this.error = 'The active questionnaire could not be loaded. Refresh the page or contact support if the problem continues.'
     });
   }
   ngOnDestroy(): void { this.findingsAvailabilitySubscription?.unsubscribe(); }
@@ -133,11 +145,27 @@ export class AssessmentComponent implements OnDestroy, OnInit {
     return withoutFindings;
   }
   get allQuestions(): BlankQuestion[] { return this.displaySections.flatMap(s => s.questions); }
-  get technologyNameControl(): FormControl<string> { return this.questionnaireForm.controls['technologyName']; }
-  get vendorNameControl(): FormControl<string> { return this.questionnaireForm.controls['vendorName']; }
-  get productNameControl(): FormControl<string> { return this.questionnaireForm.controls['productName']; }
+  get technologyNameControl(): FormControl<string> { return this.questionnaireForm.controls['technologyName'] as FormControl<string>; }
+  get vendorNameControl(): FormControl<string> { return this.questionnaireForm.controls['vendorName'] as FormControl<string>; }
+  get productNameControl(): FormControl<string> { return this.questionnaireForm.controls['productName'] as FormControl<string>; }
   get requiredFieldsRemaining(): number { return Object.values(this.questionnaireForm.controls).filter(control => control.enabled && control.hasValidator(Validators.required) && control.invalid).length; }
-  controlFor(q: BlankQuestion): FormControl<string> { return this.questionnaireForm.controls[q.questionId]; }
+  controlFor(q: BlankQuestion): FormControl { return this.questionnaireForm.controls[q.questionId]; }
+  visibleQuestions(questions: BlankQuestion[]): BlankQuestion[] { return this.orderQuestions(questions).filter(question => this.isApplicable(question)); }
+  isOptionSelected(question: BlankQuestion, optionId: string): boolean { return Array.isArray(this.controlFor(question).value) && this.controlFor(question).value.includes(optionId); }
+  multiSelectSummary(question: BlankQuestion): string {
+    const selected = question.options.filter(option => this.isOptionSelected(question, option.optionId)).map(option => option.optionLabel);
+    return selected.length ? selected.join(', ') : 'Select one or more options';
+  }
+  toggleMultiSelectMenu(questionId: string): void { this.openMultiSelectQuestionId = this.openMultiSelectQuestionId === questionId ? null : questionId; }
+  toggleOption(question: BlankQuestion, optionId: string, selected: boolean): void {
+    const current = Array.isArray(this.controlFor(question).value) ? this.controlFor(question).value as string[] : [];
+    this.controlFor(question).setValue(selected ? [...current, optionId] : current.filter(value => value !== optionId));
+  }
+  @HostListener('document:click', ['$event'])
+  closeMultiSelectMenu(event: MouseEvent): void {
+    const target = event.target;
+    if (target instanceof Element && !target.closest('.intake-multi-select')) this.openMultiSelectQuestionId = null;
+  }
   findingsRestricted(): boolean {
     const productionQuestion = this.productionQuestion();
     if (!productionQuestion) return false;
@@ -163,10 +191,14 @@ export class AssessmentComponent implements OnDestroy, OnInit {
     }
     this.loading = true; this.error = ''; this.success = '';
     const responses: AssessmentResponseInput[] = this.allQuestions.reduce<AssessmentResponseInput[]>((items, question) => {
+      if (!this.isApplicable(question)) return items;
       const rawValue = this.controlFor(question).value;
-      const value = question.responseType === 'single_select' ? rawValue : rawValue.trim();
+      const value = question.responseType === 'multi_select' ? rawValue as string[] : question.responseType === 'single_select' ? rawValue : (rawValue as string).trim();
       if (!value || (question.sectionCode === 'findings' && this.findingsRestricted())) return items;
-      items.push(question.responseType === 'single_select'
+      if (Array.isArray(value) && !value.length) return items;
+      items.push(question.responseType === 'multi_select'
+        ? { questionId: question.questionId, selectedOptionIds: value }
+        : question.responseType === 'single_select'
         ? { questionId: question.questionId, selectedOptionId: value }
         : { questionId: question.questionId, answerValue: value });
       return items;
@@ -192,24 +224,50 @@ export class AssessmentComponent implements OnDestroy, OnInit {
       && /production|new/i.test(`${question.questionCode} ${question.label}`));
   }
 
-  private watchFindingsAvailability(): void {
+  private watchQuestionAvailability(): void {
     this.findingsAvailabilitySubscription?.unsubscribe();
-    const productionQuestion = this.productionQuestion();
-    if (!productionQuestion) return;
-    this.syncFindingsAvailability();
-    this.findingsAvailabilitySubscription = this.controlFor(productionQuestion).valueChanges.subscribe(() => this.syncFindingsAvailability());
+    this.syncQuestionAvailability();
+    this.findingsAvailabilitySubscription = new Subscription();
+    for (const question of this.allQuestions.filter(question => question.responseType !== 'text')) {
+      this.findingsAvailabilitySubscription.add(this.controlFor(question).valueChanges.subscribe(() => this.syncQuestionAvailability()));
+    }
   }
 
-  private syncFindingsAvailability(): void {
+  private syncQuestionAvailability(): void {
     const restrictFindings = this.findingsRestricted();
-    for (const question of this.allQuestions.filter(item => item.sectionCode === 'findings')) {
+    for (const question of this.allQuestions) {
       const control = this.controlFor(question);
-      if (restrictFindings) {
-        control.reset('', { emitEvent: false });
+      const visible = this.isApplicable(question) && !(question.sectionCode === 'findings' && restrictFindings);
+      if (!visible) {
+        control.reset(question.responseType === 'multi_select' ? [] : '', { emitEvent: false });
         control.disable({ emitEvent: false });
       } else {
         control.enable({ emitEvent: false });
       }
     }
+  }
+
+  private isApplicable(question: BlankQuestion): boolean {
+    if (!question.triggerOptionId) return true;
+    const parent = this.allQuestions.find(candidate => candidate.questionId === question.parentQuestionId)
+      || this.allQuestions.find(candidate => candidate.options.some(option => option.optionId === question.triggerOptionId));
+    if (!parent || !this.isApplicable(parent)) return false;
+    const value = this.controlFor(parent).value;
+    return Array.isArray(value) ? value.includes(question.triggerOptionId) : value === question.triggerOptionId;
+  }
+
+  private orderQuestions(questions: BlankQuestion[]): BlankQuestion[] {
+    const sorted = questions.slice().sort((a, b) => (a.questionOrder ?? 99999) - (b.questionOrder ?? 99999));
+    const questionIdsInSection = new Set(sorted.map(question => question.questionId));
+    // A child can intentionally live in a different section from its parent. It is only nested
+    // when that parent is present in this section; otherwise it remains a visible section item.
+    const childIds = new Set(sorted.filter(question => question.parentQuestionId && questionIdsInSection.has(question.parentQuestionId)).map(question => question.questionId));
+    const output: BlankQuestion[] = [];
+    const append = (question: BlankQuestion) => {
+      output.push(question);
+      sorted.filter(child => child.parentQuestionId === question.questionId).forEach(append);
+    };
+    sorted.filter(question => !childIds.has(question.questionId)).forEach(append);
+    return output;
   }
 }

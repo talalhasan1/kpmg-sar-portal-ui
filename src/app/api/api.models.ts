@@ -6,10 +6,10 @@ export interface BlankQuestionOption {
   optionWeight?: number;
   weight?: number;
 }
-export interface BlankQuestion { questionId: string; questionCode: string; label: string; responseType: string; required: boolean; sectionCode: string | null; questionOrder: number | null; riskDomain: string; options: BlankQuestionOption[]; }
+export interface BlankQuestion { questionId: string; questionCode: string; label: string; responseType: 'text' | 'single_select' | 'multi_select'; required: boolean; sectionCode: string | null; questionOrder: number | null; riskDomain: string; parentQuestionId: string | null; triggerOptionId: string | null; options: BlankQuestionOption[]; }
 export interface BlankQuestionSection { sectionCode: string | null; questions: BlankQuestion[]; }
 export interface ActiveIntakeQuestionnaire { intakeQuestionnaireVersionId: string; intakeVersion: string; triageQuestionnaireVersionId: string; triageVersion: string; sections: BlankQuestionSection[]; triage: BlankQuestion[]; }
-export interface AssessmentResponseInput { questionId: string; selectedOptionId?: string; answerValue?: string; }
+export interface AssessmentResponseInput { questionId: string; selectedOptionId?: string; selectedOptionIds?: string[]; answerValue?: string; }
 export interface AssessmentCreateRequest { intakeQuestionnaireVersionId: string; triageQuestionnaireVersionId: string; technologyName: string; vendorName: string; productName: string; responses: AssessmentResponseInput[]; }
 export interface AssessmentCreateResponse { assessmentId: string; workflowId: string; status: 'INTAKE_SAVED'; }
 export type QuestionnaireType = 'intake' | 'triage';
@@ -29,7 +29,7 @@ export interface ManagedQuestionnaireQuestion {
   questionId: string;
   questionCode: string;
   questionText: string;
-  responseType: 'text' | 'single_select';
+  responseType: 'text' | 'single_select' | 'multi_select';
   isRequired: boolean;
   sectionCode: string | null;
   questionOrder: number;
@@ -37,6 +37,8 @@ export interface ManagedQuestionnaireQuestion {
   questionWeight: number | null;
   whyItMatters: string | null;
   isVisible: boolean;
+  parentQuestionId: string | null;
+  triggerOptionId: string | null;
   options: QuestionnaireOption[];
 }
 
@@ -61,7 +63,10 @@ export interface QuestionnaireVersionSummary {
   questionnaireType: QuestionnaireType;
   version: string;
   status: QuestionnaireVersionStatus;
+  basedOnVersionId: string | null;
+  lockVersion: number;
   createdAt: string | null;
+  updatedAt: string | null;
   publishedAt: string | null;
 }
 
@@ -80,13 +85,15 @@ export interface QuestionnaireDraftValidation {
 export interface QuestionnaireQuestionInput {
   expectedLockVersion: number;
   questionText: string;
-  responseType?: 'text' | 'single_select';
+  responseType?: 'text' | 'single_select' | 'multi_select';
   isRequired?: boolean;
   sectionCode?: string | null;
   questionOrder: number;
   riskDomain?: string | null;
   questionWeight?: number | null;
   whyItMatters?: string | null;
+  triggerOptionId?: string | null;
+  confirmCascade?: boolean;
   options: Array<{ optionId?: string; optionLabel: string; displayOrder: number; riskWeight?: number }>;
 }
 export interface CurrentUserProfile {
@@ -100,8 +107,8 @@ export interface CurrentUserProfile {
     canActOnOwnedSar: boolean;
   };
 }
-export interface IntakeQuestionUpdateRequest { selectedOptionId?: string | null; answerValue?: string | null; reason?: string | null; expectedWorkflowVersion: number; }
-export interface IntakeQuestionUpdateResponse { questionId: string; selectedOptionId: string | null; answerValue: string | null; responseVersion: number; updatedAt: string; status: 'saved'; }
+export interface IntakeQuestionUpdateRequest { selectedOptionId?: string | null; selectedOptionIds?: string[]; answerValue?: string | null; reason?: string | null; expectedWorkflowVersion: number; }
+export interface IntakeQuestionUpdateResponse { questionId: string; selectedOptionId: string | null; selectedOptionIds: string[]; answerValue: string | null; responseVersion: number; workflowVersion: number; deletedInactiveResponseQuestionIds: string[]; updatedAt: string; status: 'saved'; }
 export interface AiAnalysisResponseUpdateInput { questionId: string; selectedOptionId?: string; answerValue?: string; reason: string; }
 export interface AiAnalysisResponsesUpdateRequest { expectedWorkflowVersion: number; responses: AiAnalysisResponseUpdateInput[]; }
 export interface AiAnalysisResponsesUpdateResponse { assessmentId: string; updatedCount: number; responseVersion: number; workflowVersion: number; status: 'recalculation_queued'; }
@@ -122,7 +129,11 @@ export interface IntakeOverviewQuestion {
   required: boolean;
   riskDomain: string;
   selectedOptionId: string | null;
+  selectedOptionIds: string[];
   answerValue: string | null;
+  parentQuestionId: string | null;
+  triggerOptionId: string | null;
+  isApplicable: boolean;
   options: IntakeOverviewQuestionOption[];
 }
 
