@@ -6,25 +6,41 @@ export class ApiErrorNotificationService {
   readonly message = signal('');
   private preserveOnNextNavigation = false;
   private navigationInProgress = false;
+  private dismissTimer: ReturnType<typeof setTimeout> | null = null;
 
   capture(error: unknown, preserveOnNextNavigation = false): void {
     if (!(error instanceof HttpErrorResponse)) return;
 
     this.preserveOnNextNavigation = preserveOnNextNavigation;
 
+    const apiMessage = error.error?.error?.message;
+    if (typeof apiMessage === 'string' && apiMessage.trim()) {
+      this.show(apiMessage.trim());
+      return;
+    }
     const detail = error.error?.detail;
     if (typeof detail === 'string' && detail.trim()) {
-      this.message.set(detail.trim());
+      this.show(detail.trim());
       return;
     }
     if (detail !== undefined && detail !== null) {
-      this.message.set(typeof detail === 'string' ? detail : JSON.stringify(detail));
+      this.show(typeof detail === 'string' ? detail : JSON.stringify(detail));
       return;
     }
-    this.message.set(error.statusText || `The request failed (HTTP ${error.status || 'unknown'}).`);
+    this.show(error.statusText || `The request failed (HTTP ${error.status || 'unknown'}).`);
   }
 
-  clear(): void { this.message.set(''); }
+  private show(message: string): void {
+    if (this.dismissTimer) clearTimeout(this.dismissTimer);
+    this.message.set(message);
+    this.dismissTimer = setTimeout(() => this.clear(), 8000);
+  }
+
+  clear(): void {
+    if (this.dismissTimer) clearTimeout(this.dismissTimer);
+    this.dismissTimer = null;
+    this.message.set('');
+  }
 
   clearForNavigation(): void {
     this.navigationInProgress = true;

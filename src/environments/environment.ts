@@ -3,7 +3,7 @@ export const environment = {
   production: false,
   apiBaseUrl: 'http://localhost:8000',
   // Keep false for local developer mode. Set true in environments that require Entra sign-in.
-  enableEntraAuth: true,
+  enableEntraAuth: false,
   // Automatically sign out after this period without user activity.
   idleSessionTimeoutMs: 2 * 60 * 60 * 1000,
   // msal: {

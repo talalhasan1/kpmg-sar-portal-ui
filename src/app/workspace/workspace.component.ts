@@ -1,6 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from "@angular/core";
+import { Component, DestroyRef, OnInit, computed, inject, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router, RouterLink } from "@angular/router";
-import { finalize, forkJoin } from "rxjs";
+import { finalize, forkJoin, timer } from "rxjs";
 
 import { SarApiService } from "../api/sar-api.service";
 import { EntraAuthService } from '../auth/entra-auth.service';
@@ -24,87 +25,60 @@ type SortKey =
   | "risk"
   | "progressPercent";
 
+type StageTone = "info" | "warning" | "success" | "danger" | "neutral";
+type StageMeta = { label: string; tone: StageTone; live?: boolean };
+const STAGE_META: Record<string, Omit<StageMeta, "tone"> & { tone?: StageTone }> = {
+  INTAKE_SAVED: { label: "Intake saved", tone: "neutral" },
+  INTAKE_COMPLETED: { label: "Intake complete", tone: "info" },
+  CHECKLIST_GENERATION_IN_PROGRESS: { label: "Generating checklist", tone: "info", live: true },
+  AWAITING_CHECKLIST_REVIEW: { label: "Awaiting checklist review", tone: "warning" },
+  PARALLEL_ENRICHMENT_IN_PROGRESS: { label: "Enrichment in progress", tone: "info", live: true },
+  REPORT_GENERATION_IN_PROGRESS: { label: "Generating report", tone: "info", live: true },
+  COMPLETED: { label: "Completed", tone: "success" },
+  COMPLETED_WITH_LIMITATIONS: { label: "Completed with limitations", tone: "warning" },
+  FAILED: { label: "Requires attention", tone: "danger" },
+  CANCELLED: { label: "Cancelled", tone: "neutral" },
+};
+
 @Component({
   selector: "sar-workspace",
   standalone: true,
   imports: [RouterLink],
   template: `
     <section class="page-heading workspace-heading">
-      <div class="workspace-title-block">
+      <div class="workspace-title-block workspace-welcome">
         <p class="eyebrow">SECURITY ASSESSMENT REQUESTS</p>
-        <h1>Workspace</h1>
-        <p class="muted">
-          Track requests, ownership, decisions, and evidence from intake to
-          closure.
-        </p>
-      </div>
-      <div class="workspace-header-actions">
-        <button
-          class="my-actions-summary"
-          type="button"
-          (click)="applyAssignedToMeFilter()"
-          aria-label="View your review queue"
-        >
-          <span class="action-icon">✓</span>
-          <span
-            ><small>MY ACTIONS</small
-            ><strong>{{ summary().assignedToMe }} assigned to you</strong></span
-          >
-          <span class="action-arrow">→</span>
-        </button>
+        <h1>{{ greeting() }}@if (auth.displayName()) {, {{ auth.displayName() }}}</h1>
+        <div class="workspace-header-actions">
         @if (auth.canCreateSar()) {
           <a routerLink="/assessment/new" class="button primary create-request">+ Create request</a>
         }
+        </div>
       </div>
-    </section>
 
-    <section class="dashboard-stats" aria-label="Assessment summary">
-      <button type="button" class="dashboard-stat" (click)="showAllRequests()" aria-label="Show all requests">
-        <span>Total requests</span
-        ><strong>{{ summary().sarRequestsReceived }}</strong
-        ><small>{{ summary().receivedToday }} received today</small>
-      </button>
-      <button type="button" class="dashboard-stat" (click)="applyPendingFilter()" aria-label="Show pending requests">
-        <span>Pending</span><strong>{{ summary().pending }}</strong
-        ><small class="amber-text">Awaiting progress or review</small>
-      </button>
-      <button type="button" class="dashboard-stat" (click)="applyAssignedToMeFilter()" aria-label="Show requests awaiting review">
-        <span>Assigned to me</span><strong>{{ summary().assignedToMe }}</strong
-        ><small>My current work queue</small>
-      </button>
-      <button type="button" class="dashboard-stat" (click)="applyHighRiskFilter()" aria-label="Show high-risk requests">
-        <span>High risk</span><strong>{{ summary().highRisk }}</strong
-        ><small class="risk-high-text">Requires focused attention</small>
-      </button>
-      <button type="button" class="dashboard-stat" (click)="applyCompletedThisMonthFilter()" aria-label="Show requests completed this month">
-        <span>Completed this month</span
-        ><strong>{{ summary().completedThisMonth }}</strong
-        ><small class="green-text">Closed assessments</small>
-      </button>
+      <section class="workspace-snapshot" aria-label="Operational snapshot">
+        <header>
+          <span>Operational snapshot</span>
+          <strong>{{ summary().sarRequestsReceived }} total requests</strong>
+        </header>
+        <div class="snapshot-metrics">
+          <button type="button" class="snapshot-metric pending" (click)="applyPendingFilter()" aria-label="Show {{ summary().pending }} pending requests">
+            <span>Pending</span><strong>{{ summary().pending }}</strong>
+          </button>
+          <button type="button" class="snapshot-metric assigned" (click)="applyAssignedToMeFilter()" aria-label="Show {{ summary().assignedToMe }} requests assigned to you">
+            <span>Assigned to you</span><strong>{{ summary().assignedToMe }}</strong>
+          </button>
+          <button type="button" class="snapshot-metric high-risk" (click)="applyHighRiskFilter()" aria-label="Show {{ summary().highRisk }} high-risk requests">
+            <span>High risk</span><strong>{{ summary().highRisk }}</strong>
+          </button>
+          <button type="button" class="snapshot-metric completed" (click)="applyCompletedThisMonthFilter()" aria-label="Show {{ summary().completedThisMonth }} assessments completed this month">
+            <span>Completed this month</span><strong>{{ summary().completedThisMonth }}</strong>
+          </button>
+        </div>
+      </section>
     </section>
 
     <section class="card request-list-card">
-      <div class="list-heading">
-        <div>
-          <p class="list-kicker">REQUEST REGISTER</p>
-          <h2>Security assessment requests</h2>
-          <p class="muted">
-            {{ totalRecords() }} request{{
-              totalRecords() === 1 ? "" : "s"
-            }}
-            matching the current view.
-          </p>
-        </div>
-        <button
-          type="button"
-          class="button secondary"
-          (click)="refresh()"
-          [disabled]="loading()"
-        >
-          ↻ Refresh
-        </button>
-      </div>
-
       <div class="request-toolbar">
         <label class="search request-search"
           ><span aria-hidden="true" class="search-icon">⌕</span
@@ -114,11 +88,23 @@ type SortKey =
             placeholder="Search by SAR ID, vendor, product or assessment"
             (input)="onSearch($any($event.target).value)"
         /></label>
+        <label class="toolbar-select"><span>Status</span><select [value]="filters().status || ''" (change)="updateFilter('status', $any($event.target).value)"><option value="">All</option>@for (status of filterOptions().statuses; track status.value) { <option [value]="status.value">{{ status.label }}</option> }</select></label>
+        <label class="toolbar-select"><span>Risk</span><select [value]="filters().risk || ''" (change)="updateFilter('risk', $any($event.target).value)"><option value="">All</option>@for (risk of filterOptions().risks; track risk.value) { <option [value]="risk.value">{{ risk.label }}</option> }</select></label>
+        <button
+          type="button"
+          class="refresh-list-button"
+          (click)="refresh()"
+          [disabled]="loading()"
+          aria-label="Refresh requests"
+          title="Refresh requests"
+        ><span aria-hidden="true">&#8635;</span></button>
         <button
           type="button"
           class="filter-toggle"
           (click)="filtersOpen.set(!filtersOpen())"
           [class.active]="hasActiveFilters()"
+          [attr.aria-expanded]="filtersOpen()"
+          aria-controls="workspace-filters"
         >
           <span class="filter-icon">☷</span> Filters
           @if (hasActiveFilters()) {
@@ -138,7 +124,7 @@ type SortKey =
       </div>
 
       @if (filtersOpen()) {
-        <div class="filter-panel">
+        <div class="filter-panel" id="workspace-filters">
           @if (summaryBucketLabel()) {
             <div class="filter-quick-view" role="status">
               <span>Quick view: <strong>{{ summaryBucketLabel() }}</strong></span>
@@ -168,17 +154,6 @@ type SortKey =
             </select></label
           >
           <label
-            >Status<select
-              [value]="filters().status || ''"
-              (change)="updateFilter('status', $any($event.target).value)"
-            >
-              <option value="">All statuses</option>
-              @for (status of filterOptions().statuses; track status.value) {
-                <option [value]="status.value">{{ status.label }}</option>
-              }
-            </select></label
-          >
-          <label
             >Assignee<select
               [value]="filters().assigneeUserId || ''"
               (change)="
@@ -193,17 +168,6 @@ type SortKey =
                 <option [value]="assignee.userId">
                   {{ assignee.username }}
                 </option>
-              }
-            </select></label
-          >
-          <label
-            >Risk<select
-              [value]="filters().risk || ''"
-              (change)="updateFilter('risk', $any($event.target).value)"
-            >
-              <option value="">All risk levels</option>
-              @for (risk of filterOptions().risks; track risk.value) {
-                <option [value]="risk.value">{{ risk.label }}</option>
               }
             </select></label
           >
@@ -226,41 +190,42 @@ type SortKey =
         <div class="workspace-error">{{ error() }}</div>
       }
 
-      <div class="table-wrap" [class.table-loading]="loading()">
+      <div
+        class="table-wrap"
+        [class.table-loading]="loading()"
+        tabindex="0"
+        aria-label="Security assessment request register. Scroll horizontally to view all columns."
+      >
         <table>
+          <colgroup>
+            <col class="request-col-request" />
+            <col class="request-col-stage" />
+            <col class="request-col-risk" />
+            <col class="request-col-owner" />
+          <col class="request-col-progress" />
+          </colgroup>
+          <caption class="visually-hidden">
+            Security assessment requests. Select a column heading to sort the register.
+          </caption>
           <thead>
             <tr>
-              <th>
+              <th [attr.aria-sort]="sortAria('sarId')">
                 <button type="button" (click)="sortBy('sarId')">
-                  SAR ID <span [class]="sortClass('sarId')"></span>
+                  Request <span [class]="sortClass('sarId')"></span>
                 </button>
               </th>
-              <th>
-                <button type="button" (click)="sortBy('vendor')">
-                  Vendor / product <span [class]="sortClass('vendor')"></span>
-                </button>
-              </th>
-              <th>
-                <button type="button" (click)="sortBy('assignedTo')">
-                  Business owner <span [class]="sortClass('assignedTo')"></span>
-                </button>
-              </th>
-              <th>
-                <button type="button" (click)="sortBy('createdAt')">
-                  Created <span [class]="sortClass('createdAt')"></span>
-                </button>
-              </th>
-              <th>
-                <button type="button" (click)="sortBy('status')">
-                  Status <span [class]="sortClass('status')"></span>
-                </button>
-              </th>
-              <th>
+              <th>Stage</th>
+              <th [attr.aria-sort]="sortAria('risk')">
                 <button type="button" (click)="sortBy('risk')">
-                  Inherent Risk <span [class]="sortClass('risk')"></span>
+                  Risk <span [class]="sortClass('risk')"></span>
                 </button>
               </th>
-              <th>
+              <th [attr.aria-sort]="sortAria('assignedTo')">
+                <button type="button" (click)="sortBy('assignedTo')">
+                  Owner <span [class]="sortClass('assignedTo')"></span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="sortAria('progressPercent')">
                 <button type="button" (click)="sortBy('progressPercent')">
                   Progress <span [class]="sortClass('progressPercent')"></span>
                 </button>
@@ -270,13 +235,13 @@ type SortKey =
           <tbody>
             @if (loading() && !rows().length) {
               <tr>
-                <td colspan="7" class="table-state">
+                <td colspan="5" class="table-state">
                   <span class="small-loader"></span> Loading requests…
                 </td>
               </tr>
             } @else if (!rows().length) {
               <tr>
-                <td colspan="7" class="table-state">
+                <td colspan="5" class="table-state">
                   No security assessment requests match these filters.
                 </td>
               </tr>
@@ -284,33 +249,27 @@ type SortKey =
               @for (row of sortedRows(); track row.sarId) {
                 <tr class="request-row" tabindex="0" (click)="openRequest(row.sarId)" (keydown.enter)="openRequest(row.sarId)" (keydown.space)="openRequest(row.sarId); $event.preventDefault()">
                   <td>
-                    <a [routerLink]="['/sar', row.sarId]" class="id">{{
-                      displaySarReference(row)
-                    }}</a
-                    ><small>{{ formatAssessment(row.assessment) }}</small>
-                  </td>
-                  <td>
-                    <strong>{{ row.vendor || "Not specified" }}</strong
-                    ><small>{{ row.product }}</small>
-                  </td>
-                  <td class="business-owner-cell">
-                    {{ row.assignedTo || "Unassigned"
-                    }}<small>{{ row.category || row.access || "—" }}</small>
-                  </td>
-                  <td>{{ formatDate(row.createdAt) }}</td>
-                  <td>
-                    <span class="badge" [class]="'status-' + row.status">{{
-                      formatStatus(row.status)
-                    }}</span>
-                  </td>
-                  <td>
-                    <span class="risk" [class]="row.risk">{{ formatRisk(row.risk) }}</span>
-                  </td>
-                  <td>
-                    <div class="progress-cell">
-                      <span>{{ row.progressPercent ?? 0 }}%</span
-                      ><i><b [style.width.%]="row.progressPercent ?? 0"></b></i>
+                    <div class="request-identity">
+                      <span class="vendor-avatar" aria-hidden="true">{{ vendorInitial(row) }}</span>
+                      <div>
+                        <strong>{{ row.product || "Uncategorized" }}</strong>
+                        <small>{{ row.vendor || "Uncategorized" }} · {{ displaySarReference(row) }} @if (isSynthetic(row)) { <em>Test</em> }</small>
+                      </div>
                     </div>
+                  </td>
+                  <td>
+                    <span class="stage-pill" [class]="'tone-' + stageMeta(row).tone"><i [class.live]="stageMeta(row).live" aria-hidden="true"></i>{{ stageMeta(row).label }}</span>
+                    <small class="stage-detail">{{ row.access || "Restricted access" }} · {{ row.category || "Uncategorized" }}</small>
+                    <small class="due-date" [class]="dueMeta(row).tone" [title]="exactDate(row.dueAt)">{{ dueMeta(row).label }}</small>
+                  </td>
+                  <td>
+                    <div class="risk-score" [class]="row.risk"><strong>{{ riskScore(row) }}</strong><span>{{ row.riskScore === null ? "Not scored" : formatRisk(row.risk) }}</span></div>
+                  </td>
+                  <td>
+                    <div class="owner-cell" [title]="row.assignedTo || 'Unassigned'"><span class="owner-avatar">{{ ownerInitials(row.assignedTo) }}</span><div><strong>{{ ownerName(row.assignedTo) }}</strong><small [title]="exactDate(row.createdAt)">Created {{ relativeDate(row.createdAt) }}</small></div></div>
+                  </td>
+                  <td>
+                    <div class="step-progress" [attr.aria-label]="'Progress ' + (row.progressPercent ?? 0) + ' percent'"><div><span [style.width.%]="row.progressPercent ?? 0"></span></div><strong>{{ row.progressPercent ?? 0 }}%</strong></div>
                   </td>
                 </tr>
               }
@@ -358,6 +317,7 @@ type SortKey =
 })
 export class WorkspaceComponent implements OnInit {
   private readonly api = inject(SarApiService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(EntraAuthService);
   private readonly router = inject(Router);
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -446,6 +406,9 @@ export class WorkspaceComponent implements OnInit {
           "Dashboard summary and filter options could not be loaded. The request register remains available.",
         ),
     });
+    timer(30000, 30000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.rows().some(row => this.stageMeta(row).live)) this.loadRequests(true, true);
+    });
   }
 
   refresh(): void {
@@ -516,6 +479,16 @@ export class WorkspaceComponent implements OnInit {
       ? `sort-indicator ${this.sortDirection()}`
       : "sort-indicator";
   }
+  sortAria(key: SortKey): "ascending" | "descending" | "none" {
+    if (this.sortKey() !== key) return "none";
+    return this.sortDirection() === "asc" ? "ascending" : "descending";
+  }
+  greeting(): string {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 18) return "Good afternoon";
+    return "Good evening";
+  }
 
   shortId(id: string): string {
     return id.startsWith("SAR-") ? id : `SAR-${id.slice(0, 8).toUpperCase()}`;
@@ -549,14 +522,47 @@ export class WorkspaceComponent implements OnInit {
       ? "Not assessed"
       : value.charAt(0).toUpperCase() + value.slice(1);
   }
+  stageMeta(row: DashboardSarRequest): StageMeta {
+    const configured = row.workflowState ? STAGE_META[row.workflowState] : undefined;
+    const tone: StageTone = row.status === 'failed' ? 'danger'
+      : row.status === 'completed' || row.status === 'completed_with_limitations' ? 'success'
+      : row.status === 'awaiting_review' ? 'warning'
+      : configured?.tone || 'neutral';
+    return { label: configured?.label || row.assessment || 'Awaiting triage', tone, live: configured?.live };
+  }
+  riskScore(row: DashboardSarRequest): string { return row.riskScore === null ? '—' : String(Math.round(row.riskScore)); }
+  vendorInitial(row: DashboardSarRequest): string { return (row.vendor || row.product || '?').trim().charAt(0).toUpperCase(); }
+  isSynthetic(row: DashboardSarRequest): boolean { return (row.sarReference || '').toUpperCase().startsWith('SYNTH-'); }
+  ownerName(owner: string | null | undefined): string {
+    if (!owner) return 'Unassigned';
+    const local = owner.split('@')[0].replace(/[._-]+/g, ' ').trim();
+    return local.replace(/\b\w/g, letter => letter.toUpperCase()) || 'Unassigned';
+  }
+  ownerInitials(owner: string | null | undefined): string {
+    const name = this.ownerName(owner);
+    return name === 'Unassigned' ? '—' : name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase();
+  }
+  relativeDate(value: string | null): string {
+    if (!value) return 'date unavailable';
+    const days = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 86400000));
+    return days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`;
+  }
+  exactDate(value: string | null): string { return value ? new Date(value).toLocaleString('en-GB') : 'No date available'; }
+  dueMeta(row: DashboardSarRequest): { label: string; tone: string } {
+    if (!row.dueAt) return { label: 'No due date', tone: 'muted' };
+    const days = Math.ceil((new Date(row.dueAt).getTime() - Date.now()) / 86400000);
+    if (days < 0) return { label: `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} overdue`, tone: 'overdue' };
+    if (days === 0) return { label: 'Due today', tone: 'urgent' };
+    return { label: `Due in ${days} day${days === 1 ? '' : 's'}`, tone: days <= 2 ? 'urgent' : 'muted' };
+  }
 
   private updateFilters(changes: Partial<DashboardSarRequestFilters>): void {
     this.filters.set({ ...this.filters(), ...changes });
     this.loadRequests();
   }
-  private loadRequests(refreshSummary = false): void {
+  private loadRequests(refreshSummary = false, silent = false): void {
     const requestVersion = ++this.requestVersion;
-    this.loading.set(true);
+    if (!silent) this.loading.set(true);
     this.error.set("");
     if (refreshSummary)
       this.api
@@ -565,7 +571,7 @@ export class WorkspaceComponent implements OnInit {
     this.api
       .getDashboardSarRequests(this.filters())
       .pipe(finalize(() => {
-        if (requestVersion === this.requestVersion) this.loading.set(false);
+        if (!silent && requestVersion === this.requestVersion) this.loading.set(false);
       }))
       .subscribe({
         next: (page) => {

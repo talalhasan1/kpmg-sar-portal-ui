@@ -164,7 +164,7 @@ describe('SarDetailComponent checklist submission polling', () => {
     expect(api.submitCalls).toBe(1);
   }));
 
-  it('gates report preview on workflow state and download on the final report artifact', () => {
+  it('keeps the report tab available while gating preview and download on workflow state', () => {
     component.details.set(assessmentDetails('CHECKLIST_GENERATION_IN_PROGRESS', 2));
     fixture.detectChanges();
     const reportTab = Array.from(fixture.nativeElement.querySelectorAll('nav button') as NodeListOf<HTMLButtonElement>)
@@ -172,10 +172,11 @@ describe('SarDetailComponent checklist submission polling', () => {
 
     expect(component.canOpenReportPreview()).toBeFalse();
     expect(component.canDownloadReport()).toBeFalse();
-    expect(reportTab?.disabled).toBeTrue();
+    expect(reportTab?.disabled).toBeFalse();
 
     component.selectTab('Assessment Report');
-    expect(component.activeTab()).toBe('Checklist');
+    expect(component.activeTab()).toBe('Assessment Report');
+    expect(api.reportPreviewCalls).toBe(0);
 
     component.details.set(assessmentDetails('AWAITING_CHECKLIST_REVIEW', 2));
     expect(component.canOpenReportPreview()).toBeTrue();

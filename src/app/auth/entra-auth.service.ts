@@ -36,6 +36,13 @@ export class EntraAuthService {
   readonly isEnabled = () => this.enabled;
   readonly isConfigured = () => this.configured;
   readonly userName = computed(() => this.enabled ? this.account()?.name || this.account()?.username || 'User' : this.profile()?.username || 'User');
+  /** A greeting may use a verified display name, but must never expose an email address. */
+  readonly displayName = computed(() => {
+    const candidate = this.enabled
+      ? this.account()?.name?.trim()
+      : this.profile()?.username?.trim();
+    return candidate && !candidate.includes('@') ? candidate : '';
+  });
   readonly userInitials = computed(() => this.userName().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'U');
 
   async initialize(): Promise<void> {

@@ -20,6 +20,16 @@ interface ChecklistItemDraft {
 
 type InherentRiskPollingResult = AssessmentDetails | null;
 
+type DetailStageState = 'done' | 'active' | 'ready' | 'blocked' | 'failed';
+interface DetailStage {
+  key: 'intake' | 'risk' | 'reputation' | 'evidence' | 'report';
+  label: string;
+  tab: string;
+  state: DetailStageState;
+  value: string;
+  hint: string;
+}
+
 @Component({
   selector: 'sar-detail',
   standalone: true,
@@ -44,10 +54,23 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                 <span class="sar-id-chip">{{ assessment.sarReference || 'SAR request' }}</span>
                 <button type="button" class="sar-copy-button" (click)="copySarId()" [attr.aria-label]="'Copy ' + (assessment.sarReference || 'SAR ID')">{{ sarIdCopied() ? 'Copied' : '⧉' }}</button>
               </div>
-              <h1>{{ assessment.technologyName || 'Security assessment' }}</h1>
-              <p class="sar-detail-subtitle">{{ assessment.vendorName || 'Vendor not specified' }} <span>·</span> {{ assessment.productName || 'Product not specified' }}</p>
+              <h1>{{ displayProductName(assessment) }}</h1>
+              <div class="sar-header-actions">
+                @if (isTestAssessment(assessment)) { <span class="test-data-tag">Test data</span> }
+                <span class="detail-status" [class]="'detail-status ' + statusClass(derivedStatus().key)">{{ derivedStatus().label }}</span>
+                <button type="button" class="sar-primary-action" (click)="runPrimaryAction()">{{ primaryAction().label }}</button>
+              </div>
+              <p class="sar-detail-subtitle">{{ displayTechnologyName(assessment) }} <span>·</span> {{ assessment.vendorName || 'Vendor not specified' }}</p>
             </div>
           </section>
+          <aside class="sar-details-sidebar" aria-label="SAR request details">
+            <dl>
+              <div><dt>Owner</dt><dd [attr.title]="assessment.owner?.username || 'Not assigned'">{{ assessment.owner?.username || 'Not assigned' }}</dd></div>
+              <div><dt>Requester</dt><dd [attr.title]="assessment.requestedBy || 'Not recorded'">{{ assessment.requestedBy || 'Not recorded' }}</dd></div>
+              <div><dt>Created</dt><dd>{{ assessment.createdAt ? (assessment.createdAt | date:'d MMM y, h:mm a') : 'Not recorded' }}</dd></div>
+              <div><dt>Access</dt><dd>{{ showReadOnlyAccess() ? 'Read-only' : 'Can update' }}</dd></div>
+            </dl>
+          </aside>
           <section class="sar-overview-card">
           <div class="sar-overview-main">
             <div class="sar-progress-header"><div><p>ASSESSMENT PROGRESS</p><strong>{{ assessment.progressPercent || 0 }}% complete</strong></div><span class="detail-status" [class]="'detail-status ' + statusClass(assessment.status)">{{ readableMainStatus(assessment.status) }}</span></div>
@@ -71,14 +94,25 @@ type InherentRiskPollingResult = AssessmentDetails | null;
           <article><span>Assessment report</span><strong>{{ readableStatus(assessment.report?.status) }}</strong><p>{{ assessment.report?.reportVersion ? 'Version ' + assessment.report!.reportVersion : 'Not generated' }}</p></article>
         </section>
 
+        <section class="assessment-pipeline" aria-label="Assessment pipeline">
+          <header><div><h2>Assessment pipeline</h2><p>{{ pipelineSummary() }}</p></div><span>{{ workflowProgress() }}% complete</span></header>
+          <div class="assessment-pipeline-track" role="list">
+            @for (stage of stages(); track stage.key; let last = $last) {
+              <button type="button" class="pipeline-stage" [class]="'pipeline-stage is-' + stage.state" (click)="selectTab(stage.tab)" role="listitem">
+                <span class="pipeline-marker" aria-hidden="true">{{ stageMarker(stage.state) }}</span>
+                <span class="pipeline-copy"><strong>{{ stage.label }}</strong><b>{{ stage.value }}</b><small>{{ stage.hint }}</small></span>
+              </button>
+              @if (!last) { <span class="pipeline-connector" aria-hidden="true"></span> }
+            }
+          </div>
+        </section>
+
         <section class="card detail-card sar-detail-card">
           <nav class="tabs detail-tabs" aria-label="Assessment detail tabs">
             @for (tab of tabs; track tab) {
               <button
                 type="button"
                 [class.active]="activeTab() === tab"
-                [disabled]="tab === 'Assessment Report' && !canOpenReportPreview()"
-                [attr.title]="tab === 'Assessment Report' && !canOpenReportPreview() ? 'The assessment report is not available yet' : null"
                 (click)="selectTab(tab)"
               >
                 {{ tab }}
@@ -95,7 +129,7 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                   <p class="muted">{{ isIntakeDraft() ? 'Complete the saved draft before calculating inherent risk.' : 'Review the submitted business, hosting, and security context for this request.' }}</p>
                 </div>
                 <div class="intake-mode-actions">
-                  <button type="button" class="calculate-risk-button" (click)="calculateInherentRisk()" [disabled]="!canCalculateInherentRisk()"><span aria-hidden="true">✦</span>{{ calculatingRisk() ? 'Calculating…' : 'Calculate inherent risk' }}</button>
+                  <button type="button" class="calculate-risk-button" [class.is-calculating]="calculatingRisk()" (click)="calculateInherentRisk()" [disabled]="!canCalculateInherentRisk()">{{ calculatingRisk() ? 'Calculating…' : 'Calculate inherent risk' }}</button>
                 </div>
               </div>
 
@@ -113,6 +147,11 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                 </div>
               }
               @if (intake()) {
+                <nav class="intake-section-index" aria-label="Intake sections">
+                  @for (section of displaySections(); track section.code) {
+                    <a [href]="'#' + section.code"><span>{{ section.title }}</span><small>{{ answeredQuestions(section.questions) }}/{{ visibleQuestions(section.questions).length }}</small></a>
+                  }
+                </nav>
                 <div class="intake-review-sections">
                   @for (section of displaySections(); track section.code; let index = $index) {
                     <section class="intake-review-section" [id]="section.code">
@@ -125,20 +164,21 @@ type InherentRiskPollingResult = AssessmentDetails | null;
                           </div>
                         </div>
                         <span class="response-count">
-                          {{ visibleQuestions(section.questions).length }}
-                          {{ visibleQuestions(section.questions).length === 1 ? 'response' : 'responses' }}
+                          {{ answeredQuestions(section.questions) }} of {{ visibleQuestions(section.questions).length }} answered
+                          @if (requiredMissingQuestions(section.questions)) { <b>{{ requiredMissingQuestions(section.questions) }} required missing</b> }
                         </span>
                       </header>
 
                       <div class="intake-answer-grid">
                         @for (question of visibleQuestions(section.questions); track question.questionId) {
-                          <article class="intake-answer-card" [class.is-editing]="canEditIntakeDraft()">
+                          <article class="intake-answer-card" [class.is-editing]="canEditIntakeDraft()" [class.is-narrative]="isNarrativeQuestion(question)" [class.is-conditional]="!!question.triggerOptionId">
                             <div class="intake-answer-question">
                               <p>{{ question.label }}</p>
+                              @if (conditionalHint(question)) { <small class="intake-conditional-hint">{{ conditionalHint(question) }}</small> }
                               <div>
-                                <span class="detail-domain-badge">
+                                @if (hasSpecificDomain(question)) { <span class="detail-domain-badge">
                                   {{ question.riskDomain || 'General' }}
-                                </span>
+                                </span> }
                                 @if (question.required) {
                                   <span class="detail-required-badge">Required</span>
                                 }
@@ -291,6 +331,9 @@ type InherentRiskPollingResult = AssessmentDetails | null;
             <div class="tab-content report-preview-content">
               @if (loadingReportPreview()) { <div class="detail-inline-loading"><span class="detail-loader"></span> Preparing report preview…</div> }
               @if (reportPreviewError()) { <div class="detail-inline-error">{{ reportPreviewError() }}<button type="button" (click)="loadReportPreview()">Try again</button></div> }
+              @if (!loadingReportPreview() && !reportPreviewError() && !reportPreview()) {
+                <section class="detail-empty-state"><h2>Report not ready</h2><p>{{ reportAvailabilityMessage() }}</p><button type="button" class="button secondary" (click)="selectTab('Checklist')">Review evidence</button></section>
+              }
               @if (reportPreview(); as report) {
                 <header class="report-preview-header">
                   <div><h2>Inherent Risk Report</h2></div>
@@ -489,6 +532,46 @@ export class SarDetailComponent implements OnDestroy, OnInit {
   });
   readonly assessmentId = signal(''); readonly loadingDetails = signal(false); readonly loadingIntake = signal(false); readonly loadingInherentRisk = signal(false); readonly error = signal(''); readonly intakeError = signal(''); readonly inherentRiskError = signal('');
   readonly displaySections = computed<IntakeOverviewSection[]>(() => { const overview = this.intake(); if (!overview) return []; const order = ['general', 'solution', 'hosting_data', 'operations', 'security_access', 'findings']; const sections = overview.sections.filter((section: IntakeOverviewSection) => section.questions.length > 0).slice().sort((first: IntakeOverviewSection, second: IntakeOverviewSection) => (order.indexOf(first.code) === -1 ? order.length : order.indexOf(first.code)) - (order.indexOf(second.code) === -1 ? order.length : order.indexOf(second.code))); if (overview.triage?.length) sections.push({ code: 'triage', title: 'SAR Triage', questions: overview.triage }); return sections; });
+  stages(): DetailStage[] {
+    const details = this.details();
+    const intake = details?.intake;
+    const intakeDone = intake?.status?.toLowerCase() === 'completed' || (intake?.totalResponses ?? 0) > 0 && intake?.answeredResponses === intake?.totalResponses;
+    const riskStatus = details?.risk?.latestRunStatus?.toLowerCase();
+    const riskDone = ['completed', 'completed_with_limitations'].includes(riskStatus || '') && !!details?.risk?.latestRunId;
+    const riskFailed = riskStatus === 'failed';
+    const checklistState = details?.documentChecklist?.status?.toLowerCase();
+    const evidenceDone = ['completed', 'complete', 'approved'].includes(checklistState || '') || !!details?.report?.reportId;
+    const reportDone = !!details?.report?.reportId && ['available', 'completed', 'complete'].includes(details.report.status?.toLowerCase() || '');
+    const reputationStatus = details?.vendorReputation?.status?.toLowerCase();
+    const reputationDone = ['completed', 'completed_with_limitations'].includes(reputationStatus || '');
+    const reputationActive = ['queued', 'running', 'in_progress'].includes(reputationStatus || '');
+    return [
+      { key: 'intake', label: 'Intake', tab: 'Intake Overview', state: intakeDone ? 'done' : 'active', value: `${intake?.answeredResponses ?? 0} of ${intake?.totalResponses ?? 0} answered`, hint: intakeDone ? 'Complete' : 'Complete required responses' },
+      { key: 'risk', label: 'Risk triage', tab: 'Inherent Risk', state: riskFailed ? 'failed' : riskDone ? 'done' : intakeDone ? 'ready' : 'blocked', value: details?.risk?.score != null ? `${Math.round(details.risk.score)} · ${this.readableStatus(details.risk.level)}` : 'Not assessed', hint: riskFailed ? 'Run needs attention' : riskDone ? 'Assessment complete' : intakeDone ? 'Ready to run' : 'After intake' },
+      { key: 'reputation', label: 'Vendor reputation', tab: 'Inherent Risk', state: reputationStatus === 'failed' ? 'failed' : reputationDone ? 'done' : reputationActive ? 'active' : 'ready', value: reputationDone ? 'Complete' : reputationActive ? 'In progress' : 'Not started', hint: reputationDone ? 'Research available' : reputationActive ? 'Research is running' : 'Can run independently' },
+      { key: 'evidence', label: 'Evidence', tab: 'Checklist', state: evidenceDone ? 'done' : riskDone ? 'ready' : 'blocked', value: `${details?.documents?.totalDocuments ?? 0} files`, hint: evidenceDone ? 'Checklist complete' : riskDone ? 'Review required evidence' : 'After risk triage' },
+      { key: 'report', label: 'Report', tab: 'Assessment Report', state: reportDone ? 'done' : evidenceDone ? 'ready' : 'blocked', value: reportDone ? `Version ${details?.report?.reportVersion ?? ''}`.trim() : 'Not generated', hint: reportDone ? 'Ready to view' : evidenceDone ? 'Ready to generate' : 'After evidence review' }
+    ];
+  }
+  workflowProgress(): number { const stages = this.stages(); return Math.round(stages.filter(stage => stage.state === 'done').length / stages.length * 100); }
+  pipelineSummary(): string { const active = this.stages().find(stage => stage.state === 'active' || stage.state === 'ready'); return active ? `${active.label}: ${active.hint}` : 'All workflow stages are complete.'; }
+  derivedStatus(): { key: string; label: string } {
+    const stage = this.stages().find(item => item.state === 'failed') || this.stages().find(item => item.state === 'active') || this.stages().find(item => item.state === 'ready');
+    if (!stage) return { key: 'completed', label: 'Completed' };
+    return { key: stage.state === 'failed' ? 'failed' : stage.state === 'active' ? 'processing' : 'pending', label: stage.state === 'failed' ? 'Needs attention' : stage.state === 'active' ? `${stage.label} in progress` : `Ready for ${stage.label.toLowerCase()}` };
+  }
+  primaryAction(): { label: string; tab: string } {
+    const next = this.stages().find(stage => stage.state === 'active' || stage.state === 'ready');
+    if (!next) return { label: 'View report', tab: 'Assessment Report' };
+    const labels: Record<DetailStage['key'], string> = { intake: 'Continue intake', risk: 'Run risk triage', reputation: 'Review vendor reputation', evidence: 'Review evidence', report: 'View report' };
+    return { label: labels[next.key], tab: next.tab };
+  }
+  runPrimaryAction(): void { const action = this.primaryAction(); this.selectTab(action.tab); if (action.tab === 'Inherent Risk' && action.label === 'Run risk triage' && this.canCalculateInherentRisk()) this.calculateInherentRisk(); }
+  stageMarker(state: DetailStageState): string { return state === 'done' ? '✓' : state === 'active' ? '•' : state === 'ready' ? '→' : state === 'failed' ? '!' : '–'; }
+  displayProductName(assessment: AssessmentDetails): string { return (assessment.productName || assessment.technologyName || 'Security assessment').replace(/\s*\(fictitious\)/ig, '').trim(); }
+  displayTechnologyName(assessment: AssessmentDetails): string { return assessment.technologyName || 'Technology not specified'; }
+  isTestAssessment(assessment: AssessmentDetails): boolean { return /^SYNTH-/i.test(assessment.sarReference || '') || /\(fictitious\)/i.test(assessment.productName || ''); }
+  reportAvailabilityMessage(): string { const reportStage = this.stages().find(stage => stage.key === 'report'); return reportStage?.hint === 'After evidence review' ? 'The report is generated after the evidence checklist is complete.' : 'The report is not available yet. Check the pipeline for the next step.'; }
   ngOnInit(): void {
     this.assessmentId.set(this.route.snapshot.paramMap.get('id') || '');
     if (this.route.snapshot.queryParamMap.get('tab') === 'inherent-risk') this.activeTab.set('Inherent Risk');
@@ -503,7 +586,6 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     this.textSaveTimers.clear();
   }
   selectTab(tab: string): void {
-    if (tab === 'Assessment Report' && !this.canOpenReportPreview()) { this.activeTab.set('Checklist'); this.checklistError.set('The assessment report is not available yet.'); return; }
     this.activeTab.set(tab);
     this.router.navigate([], {
       relativeTo: this.route,
@@ -511,7 +593,7 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
-    if (tab === 'Assessment Report' && !this.reportPreview()) this.loadReportPreview();
+    if (tab === 'Assessment Report' && this.canOpenReportPreview() && !this.reportPreview()) this.loadReportPreview();
     if (tab === 'Checklist') {
       if (this.details()?.documentChecklist) {
         this.checklistNotice.set('');
@@ -734,6 +816,23 @@ export class SarDetailComponent implements OnDestroy, OnInit {
     if (question.responseType === 'multi_select') return question.options.filter(option => question.selectedOptionIds.includes(option.optionId)).map(option => option.optionLabel).join(', ');
     const option = question.options?.find((item: IntakeOverviewQuestionOption) => item.optionId === question.selectedOptionId)?.optionLabel;
     return question.answerValue || question.answer || option || '';
+  }
+  answeredQuestions(questions: IntakeOverviewQuestion[]): number { return this.visibleQuestions(questions).filter(question => this.questionHasAnswer(question)).length; }
+  requiredMissingQuestions(questions: IntakeOverviewQuestion[]): number { return this.visibleQuestions(questions).filter(question => question.required && !this.questionHasAnswer(question)).length; }
+  isNarrativeQuestion(question: IntakeOverviewQuestion): boolean { return !question.options?.length && question.responseType !== 'multi_select'; }
+  hasSpecificDomain(question: IntakeOverviewQuestion): boolean { return !!question.riskDomain && question.riskDomain.toLowerCase() !== 'general'; }
+  conditionalHint(question: IntakeOverviewQuestion): string | null {
+    if (!question.triggerOptionId) return null;
+    const allQuestions = this.intake() ? [...this.intake()!.sections.flatMap(section => section.questions), ...this.intake()!.triage] : [];
+    const parent = allQuestions.find(item => item.questionId === question.parentQuestionId) || allQuestions.find(item => item.options.some(option => option.optionId === question.triggerOptionId));
+    const option = parent?.options.find(item => item.optionId === question.triggerOptionId);
+    return parent && option ? `Shown because: ${parent.label} — ${option.optionLabel}` : 'Shown because of a previous response';
+  }
+  private questionHasAnswer(question: IntakeOverviewQuestion): boolean {
+    const draft = this.draftFor(question);
+    if (question.responseType === 'multi_select') return draft.selectedOptionIds.length > 0;
+    if (question.options?.length) return !!draft.selectedOptionId;
+    return !!draft.answerValue.trim();
   }
   draftFor(question: IntakeOverviewQuestion): IntakeQuestionDraft {
     const draft = this.questionDrafts()[question.questionId];

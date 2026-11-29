@@ -15,7 +15,7 @@ import { ThemeService } from './theme.service';
   template: `
     <header class="topbar">
       <a routerLink="/workspace" class="brand">
-        <span class="brand-mark">KPMG</span>
+        <img class="brand-logo" src="https://kpmg.com/content/dam/kpmgsites/uk/images/logo.svg" alt="KPMG" />
         <span>SAR</span>
       </a>
 

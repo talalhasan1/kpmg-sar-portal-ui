@@ -2,7 +2,6 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { Observable, catchError, finalize, forkJoin, of } from 'rxjs';
 
 import { SarApiService } from '../api/sar-api.service';
@@ -12,12 +11,11 @@ import { EntraAuthService } from '../auth/entra-auth.service';
 @Component({
   selector: 'sar-questionnaire-management',
   standalone: true,
-  imports: [CommonModule, DatePipe, FormsModule, RouterLink],
+  imports: [CommonModule, DatePipe, FormsModule],
   template: `
-    <main class="settings-page">
+    <main class="settings-page" [class.has-draft]="!!draft">
       <section class="settings-heading">
         <div><h1>Questionnaire management</h1><p>Manage future SAR questionnaires through controlled draft versions. Published versions remain immutable.</p></div>
-        <a routerLink="/workspace" class="button secondary settings-back-button">Back to workspace</a>
       </section>
 
       @if (!auth.isAdmin()) {
@@ -74,6 +72,62 @@ import { EntraAuthService } from '../auth/entra-auth.service';
               </section>
             }
 
+            <section class="questionnaire-version-bar">
+              <div class="questionnaire-version-title">
+                <div><h2>{{ type === 'intake' ? 'Intake questionnaire' : 'Triage & scoring' }}</h2><p>Draft v{{ draft.version }} · based on v{{ active?.version || 'previous version' }} · revision {{ draft.lockVersion }}</p></div>
+                <span class="settings-status draft">Draft</span>
+              </div>
+              <div class="questionnaire-version-actions">
+                <span class="questionnaire-save-state">Changes are saved per question</span>
+                <button type="button" class="button secondary settings-validate-button" (click)="validateDraft()" [disabled]="acting">Validate</button>
+                <button type="button" class="button primary" (click)="publishDraft()" [disabled]="acting">Publish v{{ draft.version }}</button>
+                <button type="button" class="settings-editor-more" (click)="showEditorMenu = !showEditorMenu" [attr.aria-expanded]="showEditorMenu" aria-label="More draft actions">•••</button>
+                @if (showEditorMenu) { <div class="settings-editor-menu"><button type="button" (click)="discardDraft()" [disabled]="acting">Discard draft</button></div> }
+              </div>
+            </section>
+
+            @if (validation && !validation.valid) {
+              <button type="button" class="questionnaire-issues" (click)="focusFirstIssue()"><strong>{{ validation.errors.length }} {{ validation.errors.length === 1 ? 'issue blocks' : 'issues block' }} publishing</strong><span>Review validation</span></button>
+            }
+
+            <section class="questionnaire-editor" aria-label="Questionnaire question editor">
+              <aside class="questionnaire-outline">
+                <div class="questionnaire-outline-tools"><label><span>Find a question</span><input type="search" [(ngModel)]="questionFilter" [ngModelOptions]="{standalone: true}" placeholder="Search question text or option" aria-label="Search draft questions by wording or option"></label><button type="button" class="settings-outline-add" (click)="addQuestion()" [disabled]="acting">+ Add</button></div>
+                <div class="questionnaire-outline-list">
+                  @for (section of outlineSections(); track section) {
+                    @if (outlineQuestions(section).length) {
+                      <div class="questionnaire-outline-section"><span>{{ formatName(section) }}</span><small>{{ outlineQuestions(section).length }}</small></div>
+                      @for (question of outlineQuestions(section); track question.questionId || question.questionText; let index = $index) {
+                        <button type="button" class="questionnaire-outline-item" [class.selected]="selectedQuestion() === question" [class.child]="!!question.triggerOptionId" (click)="selectQuestion(question)">
+                          <b>{{ outlinePosition(question) }}</b><span [attr.title]="question.questionText || 'Untitled question'">{{ question.questionText || 'Untitled question' }}</span>@if (question.triggerOptionId) { <em>{{ triggerSummary(question) }}</em> }@if (questionHasIssue(question)) { <i aria-label="Has validation issue">!</i> }
+                        </button>
+                      }
+                    }
+                  }
+                </div>
+              </aside>
+
+              <div class="questionnaire-detail">
+                @if (selectedQuestion(); as question) {
+                  <header class="questionnaire-detail-head"><div><span>{{ formatName(question.sectionCode) }} · Question {{ outlinePosition(question) }} of {{ draft.questions.length }}</span><h2>{{ question.questionText || 'New question' }}</h2></div><button type="button" class="settings-danger-button" (click)="deleteQuestion(question)" [disabled]="acting">Remove</button></header>
+                  <div class="questionnaire-editor-form">
+                    @if (type === 'intake') {
+                      <label class="questionnaire-required questionnaire-required-top"><span>Answer required</span><input type="checkbox" [(ngModel)]="question.isRequired" [ngModelOptions]="{standalone: true}" aria-label="Answer required"></label>
+                      <label class="questionnaire-wording">Question wording<textarea [(ngModel)]="question.questionText" [ngModelOptions]="{standalone: true}" placeholder="Enter the question shown to requesters"></textarea></label>
+                      <div class="questionnaire-fields questionnaire-condition-fields"><label>Response type<select [(ngModel)]="question.responseType" [ngModelOptions]="{standalone: true}" [disabled]="!!question.questionId"><option value="text">Text</option><option value="single_select">Dropdown</option><option value="multi_select">Multi-select</option></select></label><label>Section<select [(ngModel)]="question.sectionCode" [ngModelOptions]="{standalone: true}">@for (section of intakeSections; track section) { <option [value]="section">{{ formatName(section) }}</option> }</select></label><label>Parent question<div class="questionnaire-search-lov" [class.is-open]="parentSearchOpen(question)"><input type="search" [ngModel]="triggerParentSearch(question)" [ngModelOptions]="{standalone: true}" (focus)="openParentSearch(question); $any($event.target).select()" (ngModelChange)="setTriggerParentSearch(question, $event)" placeholder="Search or select a question" role="combobox" [attr.aria-expanded]="parentSearchOpen(question)" aria-autocomplete="list"><button type="button" (click)="toggleParentSearch(question)" aria-label="Show parent questions">⌄</button>@if (parentSearchOpen(question)) { <div class="questionnaire-search-lov-menu" role="listbox"><button type="button" (click)="chooseTriggerParent(question, null)">No condition — root question</button>@for (parent of parentSuggestions(question); track parent.questionId) { <button type="button" (click)="chooseTriggerParent(question, parent)">{{ parentOptionLabel(parent) }}</button> } @if (!parentSuggestions(question).length) { <span>No matching questions</span> }</div> }</div></label><label>Parent option<select [(ngModel)]="question.triggerOptionId" [ngModelOptions]="{standalone: true}" [disabled]="!triggerParent(question)"><option [ngValue]="null">{{ triggerParent(question) ? 'Select the triggering option' : 'Select a parent question first' }}</option>@if (triggerParent(question); as parent) { @for (option of parent.options; track option.optionId) { <option [value]="option.optionId">{{ option.optionLabel || 'Unnamed option' }}</option> } }</select></label></div>
+                      <small class="questionnaire-condition-help">Select the parent question first; then choose the one response that reveals this follow-up.</small>
+                    } @else {
+                      <label class="questionnaire-wording">Question wording<textarea [(ngModel)]="question.questionText" [ngModelOptions]="{standalone: true}" placeholder="Enter the question shown to requesters"></textarea></label><div class="questionnaire-fields"><label>Risk domain<select [(ngModel)]="question.riskDomain" [ngModelOptions]="{standalone: true}"><option value="">Select a domain</option>@for (domain of riskDomains; track domain) { <option [value]="domain">{{ domain }}</option> }</select></label><label>Question weight<input type="number" min="1" max="5" step="1" [(ngModel)]="question.questionWeight" [ngModelOptions]="{standalone: true}"></label></div><label class="questionnaire-wording">Why it matters<textarea [(ngModel)]="question.whyItMatters" [ngModelOptions]="{standalone: true}" placeholder="Optional explanation for analysts"></textarea></label>
+                    }
+                    @if (question.responseType !== 'text') {
+                      <section class="questionnaire-options"><header><div><h3>{{ question.responseType === 'multi_select' ? 'Multi-select options' : 'Dropdown options' }}</h3><span>{{ question.options.length }} options</span></div><button type="button" class="settings-add-option" (click)="addOption(question)" [disabled]="acting">+ Add option</button></header><div class="questionnaire-option-list">@for (option of question.options; track option.optionId || $index; let optionIndex = $index) { <div><b>{{ optionIndex + 1 }}</b><input type="text" [(ngModel)]="option.optionLabel" [ngModelOptions]="{standalone: true}" placeholder="Option label">@if (type === 'triage') { <input class="option-weight" type="number" min="0" max="5" step="1" [(ngModel)]="option.riskWeight" [ngModelOptions]="{standalone: true}" aria-label="Risk weight"> }<button type="button" class="settings-icon-button" (click)="removeOption(question, optionIndex)" [disabled]="acting" aria-label="Remove option">×</button></div> }</div></section>
+                    }
+                  </div>
+                  <footer class="questionnaire-detail-footer"><span>Display order {{ outlinePosition(question) }} is calculated from the draft sequence.</span><button type="button" class="button secondary" (click)="saveQuestion(question)" [disabled]="acting">{{ question.questionId ? 'Save changes' : 'Create question' }}</button></footer>
+                } @else { <section class="questionnaire-empty-detail"><h2>Select a question</h2><p>Choose a question from the outline or add a new one to begin editing.</p></section> }
+              </div>
+            </section>
+
             <section class="settings-question-list">
               <header><div><p class="settings-card-label">DRAFT QUESTIONS</p><h2>{{ draft.questions.length }} questions</h2></div><button type="button" class="button primary" (click)="addQuestion()" [disabled]="acting">+ Add question</button></header>
               @for (question of draft.questions; track question.questionId || $index; let index = $index) {
@@ -125,11 +179,18 @@ export class QuestionnaireManagementComponent implements OnInit {
   error = '';
   notice = '';
   draftUnavailableMessage = '';
+  questionFilter = '';
+  selectedQuestionId = '';
+  showEditorMenu = false;
+  private selectedNewQuestion: ManagedQuestionnaireQuestion | null = null;
+  private readonly selectedTriggerParents = new WeakMap<ManagedQuestionnaireQuestion, string>();
+  private readonly triggerParentSearches = new WeakMap<ManagedQuestionnaireQuestion, string>();
+  private parentSearchQuestion: ManagedQuestionnaireQuestion | null = null;
   private draftUnavailableTimer: ReturnType<typeof window.setTimeout> | undefined;
   private readonly removedOptionIdsByQuestion = new Map<string, string[]>();
 
   ngOnInit(): void { if (this.auth.isAdmin()) this.load(); }
-  selectType(type: QuestionnaireType): void { if (this.type === type) return; this.type = type; this.load(); }
+  selectType(type: QuestionnaireType): void { if (this.type === type) return; this.type = type; this.questionFilter = ''; this.selectedQuestionId = ''; this.selectedNewQuestion = null; this.showEditorMenu = false; this.load(); }
 
   load(preserveFeedback = false): void {
     this.loading = true;
@@ -142,7 +203,7 @@ export class QuestionnaireManagementComponent implements OnInit {
       draft: this.api.getQuestionnaireDraft(this.type).pipe(catchError(error => this.isMissingDraft(error) ? (this.showDraftUnavailable(error), of(null)) : (() => { throw error; })())),
       domains: this.type === 'triage' ? this.api.getTriageRiskDomains() : of([])
     }).pipe(finalize(() => this.loading = false)).subscribe({
-      next: result => { this.active = result.active; this.versions = result.versions; this.draft = result.draft; this.riskDomains = result.domains; this.lowThreshold = result.draft?.lowRiskThresholdPct ?? 0; this.mediumThreshold = result.draft?.mediumRiskThresholdPct ?? 0; },
+      next: result => { this.active = result.active; this.versions = result.versions; this.draft = result.draft; this.riskDomains = result.domains; this.lowThreshold = result.draft?.lowRiskThresholdPct ?? 0; this.mediumThreshold = result.draft?.mediumRiskThresholdPct ?? 0; if (result.draft && !result.draft.questions.some(question => question.questionId === this.selectedQuestionId)) this.selectedQuestionId = result.draft.questions[0]?.questionId || ''; },
       error: error => this.handleError(error, 'Questionnaire configuration could not be loaded.')
     });
   }
@@ -156,7 +217,10 @@ export class QuestionnaireManagementComponent implements OnInit {
   addQuestion(): void {
     if (!this.draft) return;
     const nextOrder = Math.max(0, ...this.draft.questions.map(question => Number(question.questionOrder) || 0)) + 1;
-    this.draft.questions = [{ questionId: '', questionCode: '', questionText: '', responseType: this.type === 'triage' ? 'single_select' : 'text', isRequired: this.type === 'triage', sectionCode: this.type === 'triage' ? 'triage' : 'general', questionOrder: nextOrder, riskDomain: null, questionWeight: this.type === 'triage' ? 1 : null, whyItMatters: null, isVisible: true, parentQuestionId: null, triggerOptionId: null, options: [] }, ...this.draft.questions];
+    const question: ManagedQuestionnaireQuestion = { questionId: '', questionCode: '', questionText: '', responseType: this.type === 'triage' ? 'single_select' : 'text', isRequired: this.type === 'triage', sectionCode: this.type === 'triage' ? 'triage' : 'general', questionOrder: nextOrder, riskDomain: null, questionWeight: this.type === 'triage' ? 1 : null, whyItMatters: null, isVisible: true, parentQuestionId: null, triggerOptionId: null, options: [] };
+    this.draft.questions = [question, ...this.draft.questions];
+    this.selectedQuestionId = '';
+    this.selectedNewQuestion = question;
   }
   addOption(question: ManagedQuestionnaireQuestion): void { question.options = [...question.options, { optionId: '', optionCode: '', optionLabel: '', displayOrder: question.options.length + 1, riskWeight: this.type === 'triage' ? 0 : null }]; }
   removeOption(question: ManagedQuestionnaireQuestion, index: number): void {
@@ -190,6 +254,75 @@ export class QuestionnaireManagementComponent implements OnInit {
     this.run(() => request, question.questionId ? 'Question saved.' : 'Question created.');
   }
   availableTriggers(question: ManagedQuestionnaireQuestion): Array<{ optionId: string; label: string }> { return (this.draft?.questions || []).filter(parent => parent.questionId && parent.questionId !== question.questionId && parent.responseType !== 'text').flatMap(parent => parent.options.map(option => ({ optionId: option.optionId, label: `Question ${parent.questionOrder} — ${option.optionLabel || 'Unnamed option'}` }))); }
+  triggerParents(question: ManagedQuestionnaireQuestion): ManagedQuestionnaireQuestion[] {
+    return (this.draft?.questions || []).filter(parent => parent.questionId && parent.questionId !== question.questionId && parent.responseType !== 'text' && parent.options.length).slice().sort((first, second) => Number(first.questionOrder) - Number(second.questionOrder));
+  }
+  triggerParent(question: ManagedQuestionnaireQuestion): ManagedQuestionnaireQuestion | null {
+    const selectedParentId = this.selectedTriggerParents.get(question);
+    return this.triggerParents(question).find(parent => parent.questionId === selectedParentId || parent.options.some(option => option.optionId === question.triggerOptionId)) || null;
+  }
+  triggerParentId(question: ManagedQuestionnaireQuestion): string { return this.selectedTriggerParents.get(question) || this.triggerParent(question)?.questionId || ''; }
+  setTriggerParent(question: ManagedQuestionnaireQuestion, parentId: string): void {
+    const parent = this.triggerParents(question).find(item => item.questionId === parentId);
+    if (parent) { this.selectedTriggerParents.set(question, parentId); this.triggerParentSearches.set(question, this.parentOptionLabel(parent)); } else { this.selectedTriggerParents.delete(question); this.triggerParentSearches.set(question, 'No condition — root question'); }
+    question.triggerOptionId = null;
+  }
+  triggerParentSearch(question: ManagedQuestionnaireQuestion): string {
+    return this.triggerParentSearches.get(question) || (this.triggerParent(question) ? this.parentOptionLabel(this.triggerParent(question)!) : 'No condition — root question');
+  }
+  setTriggerParentSearch(question: ManagedQuestionnaireQuestion, value: string): void {
+    const parent = this.triggerParents(question).find(item => this.parentOptionLabel(item) === value);
+    this.triggerParentSearches.set(question, value);
+    if (parent) { this.selectedTriggerParents.set(question, parent.questionId); question.triggerOptionId = null; return; }
+    this.selectedTriggerParents.delete(question);
+    question.triggerOptionId = null;
+  }
+  parentSuggestions(question: ManagedQuestionnaireQuestion): ManagedQuestionnaireQuestion[] {
+    const value = this.triggerParentSearches.get(question) || '';
+    const query = value === 'No condition — root question' ? '' : value.trim().toLowerCase();
+    return this.triggerParents(question).filter(parent => !query || this.parentOptionLabel(parent).toLowerCase().includes(query));
+  }
+  parentSearchOpen(question: ManagedQuestionnaireQuestion): boolean { return this.parentSearchQuestion === question; }
+  openParentSearch(question: ManagedQuestionnaireQuestion): void { this.parentSearchQuestion = question; }
+  toggleParentSearch(question: ManagedQuestionnaireQuestion): void { this.parentSearchQuestion = this.parentSearchQuestion === question ? null : question; }
+  chooseTriggerParent(question: ManagedQuestionnaireQuestion, parent: ManagedQuestionnaireQuestion | null): void { this.setTriggerParent(question, parent?.questionId || ''); this.parentSearchQuestion = null; }
+  parentOptionLabel(parent: ManagedQuestionnaireQuestion): string { return `${this.outlinePosition(parent)}. ${parent.questionText || 'Untitled question'}`; }
+  parentListId(question: ManagedQuestionnaireQuestion): string { return `parent-question-${question.questionId || this.outlinePosition(question)}`; }
+  triggerGroups(question: ManagedQuestionnaireQuestion): Array<{ questionId: string; label: string; options: ManagedQuestionnaireQuestion['options'] }> {
+    return (this.draft?.questions || [])
+      .filter(parent => parent.questionId && parent.questionId !== question.questionId && parent.responseType !== 'text' && parent.options.length)
+      .slice().sort((first, second) => Number(first.questionOrder) - Number(second.questionOrder))
+      .map(parent => ({ questionId: parent.questionId, label: `${this.outlinePosition(parent)}. ${parent.questionText || 'Untitled question'}`, options: parent.options }));
+  }
+  selectedQuestion(): ManagedQuestionnaireQuestion | null {
+    if (this.selectedNewQuestion && this.draft?.questions.includes(this.selectedNewQuestion)) return this.selectedNewQuestion;
+    return this.draft?.questions.find(question => question.questionId === this.selectedQuestionId) || this.draft?.questions[0] || null;
+  }
+  selectQuestion(question: ManagedQuestionnaireQuestion): void { this.selectedNewQuestion = question.questionId ? null : question; this.selectedQuestionId = question.questionId; this.showEditorMenu = false; }
+  outlineSections(): string[] { return this.type === 'triage' ? ['triage'] : this.intakeSections; }
+  outlineQuestions(section: string): ManagedQuestionnaireQuestion[] {
+    const filter = this.questionFilter.trim().toLowerCase();
+    const all = (this.draft?.questions || []).slice().sort((first, second) => Number(first.questionOrder) - Number(second.questionOrder));
+    const matches = (question: ManagedQuestionnaireQuestion) => !filter || question.questionText.toLowerCase().includes(filter) || question.options.some(option => option.optionLabel.toLowerCase().includes(filter));
+    const parentOf = (question: ManagedQuestionnaireQuestion) => all.find(parent => parent.options.some(option => option.optionId && option.optionId === question.triggerOptionId));
+    const childrenOf = (parent: ManagedQuestionnaireQuestion) => all.filter(question => parentOf(question) === parent);
+    const output: ManagedQuestionnaireQuestion[] = [];
+    const append = (question: ManagedQuestionnaireQuestion) => { if (matches(question)) output.push(question); childrenOf(question).forEach(append); };
+    all.filter(question => (question.sectionCode || 'general') === section && !parentOf(question)).forEach(append);
+    // Keep orphaned children reachable if a parent was removed or is not in this draft.
+    all.filter(question => (question.sectionCode || 'general') === section && !!question.triggerOptionId && !parentOf(question)).forEach(question => { if (!output.includes(question) && matches(question)) output.push(question); });
+    return output;
+  }
+  outlinePosition(question: ManagedQuestionnaireQuestion): number { return (this.draft?.questions || []).slice().sort((first, second) => Number(first.questionOrder) - Number(second.questionOrder)).findIndex(item => item === question) + 1; }
+  questionHasIssue(question: ManagedQuestionnaireQuestion): boolean {
+    if (!question.questionText.trim()) return true;
+    return question.responseType !== 'text' && question.options.some(option => !option.optionLabel.trim());
+  }
+  triggerSummary(question: ManagedQuestionnaireQuestion): string {
+    const option = (this.draft?.questions || []).flatMap(parent => parent.options).find(item => item.optionId === question.triggerOptionId);
+    return option?.optionLabel ? `If ${option.optionLabel}` : 'Follow-up';
+  }
+  focusFirstIssue(): void { const question = (this.draft?.questions || []).find(item => this.questionHasIssue(item)); if (question) this.selectQuestion(question); }
   basedOnVersion(versionId: string): string | null { return this.versions.find(version => version.questionnaireVersionId === versionId)?.version || null; }
   formatName(value: string | null): string { return (value || '').replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()); }
 
