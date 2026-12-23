@@ -5,7 +5,10 @@
   "scripts": {
     "start": "ng serve",
     "build": "ng build",
-    "test": "ng test"
+    "test": "ng test",
+    "test:smoke": "playwright test",
+    "test:smoke:production": "node tests/support/run-production-smoke.cjs",
+    "test:security": "npm ls --all && npm audit"
   },
   "dependencies": {
     "@angular/animations": "20.3.35",
@@ -21,9 +24,10 @@
     "zone.js": "^0.15.0"
   },
   "devDependencies": {
-    "@angular-devkit/build-angular": "20.3.35",
-    "@angular/cli": "20.3.35",
+    "@angular-devkit/build-angular": "20.3.43",
+    "@angular/cli": "20.3.43",
     "@angular/compiler-cli": "20.3.35",
+    "@playwright/test": "1.66.1",
     "typescript": "~5.8.0"
   }
 }

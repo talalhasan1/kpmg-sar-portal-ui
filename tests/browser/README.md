@@ -1,0 +1,5 @@
+# Browser smoke tests
+
+Run `npm run test:smoke` with a Playwright-managed Chromium installation, or set `PLAYWRIGHT_BROWSER_EXECUTABLE` to an approved local Chrome/Edge executable. The dev smoke suite uses synthetic API responses based on the frontend TypeScript interfaces, aborts other remote requests, and does not use client data or authentication bypasses. `npm run test:smoke:production` requires a completed `npm run build` and tests the built files with a local test-only server. Development uses port 4337 and production uses 4338; each run writes a new timestamped report and artifact directory under `security-assessment/07-validation/runs/`. Production auth and protected workflows require separate authorized client-environment testing.
+
+Failure screenshots and traces are written under the relevant run's `artifacts/` directory and may contain page content. Treat them as sensitive and remove them according to client policy. Do not supply real credentials or persist tokens when using this mocked suite. These smoke tests do not cover the full functional regression list; client integration tests remain required.
