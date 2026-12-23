@@ -1,6 +1,6 @@
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subject, Subscription, defaultIfEmpty, filter, finalize, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
@@ -34,6 +34,7 @@ interface DetailStage {
   selector: 'sar-detail',
   standalone: true,
   imports: [CommonModule, RouterLink, DatePipe, DecimalPipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="sar-detail-page">
       @if (loadingDetails()) {
@@ -82,16 +83,16 @@ interface DetailStage {
             [class]="'sar-overview-risk risk-' + (assessment.risk?.level || 'unknown')"
           >
             <span>INHERENT RISK</span>
-            <strong>{{ displayInherentRiskLevel(assessment.risk?.level) }}</strong>
+            <strong>{{ displayInherentRiskLevel($safeNavigationMigration(assessment.risk?.level)) }}</strong>
           </div>
           </section>
         </section>
 
         <section class="sar-stat-grid" aria-label="Assessment summary">
-          <article><span>Intake responses</span><strong>{{ assessment.intake?.answeredResponses || 0 }}<small>/ {{ assessment.intake?.totalResponses || 0 }}</small></strong><p>{{ readableStatus(assessment.intake?.status) }}</p></article>
+          <article><span>Intake responses</span><strong>{{ assessment.intake?.answeredResponses || 0 }}<small>/ {{ assessment.intake?.totalResponses || 0 }}</small></strong><p>{{ readableStatus($safeNavigationMigration(assessment.intake?.status)) }}</p></article>
           <article><span>Evidence documents</span><strong>{{ assessment.documents?.totalDocuments || 0 }}</strong><p>{{ assessment.documentChecklist?.itemCount || 0 }} checklist items</p></article>
-          <article><span>Vendor reputation</span><strong>{{ readableVendorReputationStatus(assessment.vendorReputation?.status) }}</strong><p>Research status</p></article>
-          <article><span>Assessment report</span><strong>{{ readableStatus(assessment.report?.status) }}</strong><p>{{ assessment.report?.reportVersion ? 'Version ' + assessment.report!.reportVersion : 'Not generated' }}</p></article>
+          <article><span>Vendor reputation</span><strong>{{ readableVendorReputationStatus($safeNavigationMigration(assessment.vendorReputation?.status)) }}</strong><p>Research status</p></article>
+          <article><span>Assessment report</span><strong>{{ readableStatus($safeNavigationMigration(assessment.report?.status)) }}</strong><p>{{ assessment.report?.reportVersion ? 'Version ' + assessment.report!.reportVersion : 'Not generated' }}</p></article>
         </section>
 
         <section class="assessment-pipeline" aria-label="Assessment pipeline">
@@ -251,7 +252,7 @@ interface DetailStage {
                       <span class="risk-level-pill" [class]="'risk-level-pill ' + riskClass(riskAnalysis.inherentRisk.level)">
                         {{ displayInherentRiskLevel(riskAnalysis.inherentRisk.level) }}
                       </span>
-                      <strong>{{ riskAnalysis.inherentRisk.level === 'not_assessed' ? 'N/A' : (riskAnalysis.inherentRisk.label || displayInherentRiskLevel(riskAnalysis.inherentRisk.level)) }}</strong>
+                      <strong>{{ displayInherentRiskLevel(riskAnalysis.inherentRisk.level, riskAnalysis.inherentRisk.label) }}</strong>
                       @if (riskAnalysis.inherentRisk.highRiskQuestionCount > 0) {
                         <span class="risk-alert-pill">◉ {{ riskAnalysis.inherentRisk.highRiskQuestionCount }} questions carry a high risk rating</span>
                       }
@@ -275,7 +276,16 @@ interface DetailStage {
                         </span>
                         <strong>{{ readableStatus(overallAssessment.riskBand) }} Risk Vendor</strong>
                       </div>
-                      @if (vendorReputationSummary()?.certifications; as certifications) { <div class="vendor-summary-certifications"><strong [class]="'certification-status certification-status-wide ' + certificationStatusClass(certifications.soc2TypeIi.effectiveStatus)">SOC 2 Type II &middot; {{ certifications.soc2TypeIi.effectiveStatus }}</strong><strong [class]="'certification-status certification-status-wide ' + certificationStatusClass(certifications.iso27001.effectiveStatus)">ISO 27001 &middot; {{ certifications.iso27001.effectiveStatus }}</strong></div> }
+                      @if (vendorReputationSummary()?.certifications; as certifications) {
+                        <div class="vendor-summary-certifications">
+                          @if (certifications.soc2TypeIi; as soc2) {
+                            <strong [class]="'certification-status certification-status-wide ' + certificationStatusClass(soc2.effectiveStatus)">SOC 2 Type II &middot; {{ soc2.effectiveStatus }}</strong>
+                          }
+                          @if (certifications.iso27001; as iso27001) {
+                            <strong [class]="'certification-status certification-status-wide ' + certificationStatusClass(iso27001.effectiveStatus)">ISO 27001 &middot; {{ iso27001.effectiveStatus }}</strong>
+                          }
+                        </div>
+                      }
                     } @else if (vendorReputationCurrent()?.status === 'failed') {
                       <div class="inherent-risk-result"><strong>Vendor Reputation Unavailable</strong></div>
                       <p class="inherent-supporting-text" id="vendor-reputation">{{ vendorReputationCurrent()?.error_summary || 'Vendor reputation analysis is unavailable.' }}</p>
@@ -339,7 +349,7 @@ interface DetailStage {
                   <div><h2>Inherent Risk Report</h2></div>
                   <div class="report-preview-actions">
                     <button type="button" class="report-checklist-button" (click)="showChecklistNotice.set(true)">☑ Checklist <b>{{ report.documentChecklist.missingRequiredCount }} missing</b></button>
-                    <button type="button" class="report-download-button" [disabled]="downloadingReport() || !canDownloadReport()" (click)="downloadReport(assessment.report?.reportId)">{{ downloadingReport() ? 'Preparing Report…' : '⇩ Download Report' }}</button>
+                    <button type="button" class="report-download-button" [disabled]="downloadingReport() || !canDownloadReport()" (click)="downloadReport($safeNavigationMigration(assessment.report?.reportId))">{{ downloadingReport() ? 'Preparing Report…' : '⇩ Download Report' }}</button>
                   </div>
                 </header>
                 @if (showChecklistNotice()) { <div class="report-checklist-notice">The preview currently identifies {{ report.documentChecklist.missingRequiredCount }} required missing document{{ report.documentChecklist.missingRequiredCount === 1 ? '' : 's' }}.</div> }
@@ -1273,7 +1283,9 @@ export class SarDetailComponent implements OnDestroy, OnInit {
       ? 'Completed'
       : this.readableStatus(value);
   }
-  displayInherentRiskLevel(value: string | null | undefined): string { return value === 'not_assessed' ? 'N/A' : this.readableStatus(value); }
+  displayInherentRiskLevel(value: string | null | undefined, label?: string | null): string {
+    return value === 'not_assessed' ? 'N/A' : (label || this.readableStatus(value));
+  }
   statusClass(value: string | null | undefined): string { return (value || 'pending').toLowerCase().replaceAll('_', '-'); }
   riskClass(value: string | null | undefined): string { return 'risk-' + (value || 'unknown').toLowerCase().replaceAll('_', '-'); }
 }

@@ -1,10 +1,11 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { EntraAuthService } from './entra-auth.service';
 
 @Component({
   selector: 'sar-login',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="login-page">
       <section class="login-card">

@@ -1,5 +1,5 @@
-import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+
+import { Component, OnDestroy, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription, Subject, defaultIfEmpty, filter, finalize, forkJoin, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
@@ -30,7 +30,8 @@ type ReviewerDecision = 'keep_ai' | 'use_verified' | VendorCertificationStatus;
 @Component({
   selector: 'sar-vendor-reputation',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="vendor-report-page">
       <header class="vendor-report-header">

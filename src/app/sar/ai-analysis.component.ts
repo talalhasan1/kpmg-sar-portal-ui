@@ -1,6 +1,6 @@
-import { CommonModule } from '@angular/common';
+
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { catchError, defaultIfEmpty, filter, finalize, of, switchMap, take, takeUntil, tap, timer } from 'rxjs';
 
@@ -24,7 +24,8 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
 @Component({
   selector: 'sar-ai-analysis',
   standalone: true,
-  imports: [CommonModule, InherentRiskAnnexureComponent],
+  imports: [InherentRiskAnnexureComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="ai-analysis-page">
       <header class="ai-analysis-header">
@@ -37,9 +38,9 @@ interface AnalysisQuestion extends AiAnalysisQuestion {
         </div>
         <div class="ai-analysis-status">
           <span>Latest analysis run</span>
-          <div class="ai-analysis-run" [class.completed]="isCompletedRunStatus(analysis()?.latestAnalysisRun?.status)">
+          <div class="ai-analysis-run" [class.completed]="isCompletedRunStatus($safeNavigationMigration(analysis()?.latestAnalysisRun?.status))">
             <i aria-hidden="true"></i>
-            {{ isCompletedRunStatus(analysis()?.latestAnalysisRun?.status) ? 'Analysis complete' : 'Analysis pending' }}
+            {{ isCompletedRunStatus($safeNavigationMigration(analysis()?.latestAnalysisRun?.status)) ? 'Analysis complete' : 'Analysis pending' }}
           </div>
         </div>
       </header>

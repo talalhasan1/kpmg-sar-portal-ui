@@ -1,4 +1,4 @@
-import { Component, HostListener, Injectable, booleanAttribute, inject, input, signal } from '@angular/core';
+import { Component, HostListener, Injectable, booleanAttribute, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 
 interface AnnexureQuestion {
   code: string;
@@ -18,6 +18,7 @@ export class InherentRiskAnnexureService {
 @Component({
   selector: 'sar-inherent-risk-annexure',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (!overlayOnly()) { <button type="button" class="annexure-trigger" (click)="show()"><span aria-hidden="true">i</span> How triage scoring works</button> }
 

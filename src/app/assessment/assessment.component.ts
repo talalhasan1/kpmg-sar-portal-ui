@@ -1,5 +1,5 @@
-import { CommonModule } from '@angular/common';
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+
+import { Component, HostListener, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription, finalize } from 'rxjs';
@@ -12,7 +12,8 @@ import { EntraAuthService } from '../auth/entra-auth.service';
 @Component({
   selector: 'sar-assessment',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, InherentRiskAnnexureComponent],
+  imports: [ReactiveFormsModule, InherentRiskAnnexureComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="assessment-page">
     <section class="overview-heading">

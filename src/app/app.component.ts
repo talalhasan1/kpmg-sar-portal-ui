@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { EntraAuthService } from './auth/entra-auth.service';
 import { Router } from '@angular/router';
@@ -12,6 +12,7 @@ import { ThemeService } from './theme.service';
   selector: 'sar-root',
   standalone: true,
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <header class="topbar">
       <a routerLink="/workspace" class="brand">

@@ -1,0 +1,12 @@
+.git
+.angular
+.tools
+node_modules
+dist
+out-tsc
+reports
+security-assessment
+test-results
+playwright-report
+tests/client
+playwright.client.config.cjs

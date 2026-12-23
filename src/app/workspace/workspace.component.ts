@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from "@angular/core";
+import { Component, DestroyRef, OnInit, computed, inject, signal, ChangeDetectionStrategy } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router, RouterLink } from "@angular/router";
 import { finalize, forkJoin, timer } from "rxjs";
@@ -44,6 +44,7 @@ const STAGE_META: Record<string, Omit<StageMeta, "tone"> & { tone?: StageTone }>
   selector: "sar-workspace",
   standalone: true,
   imports: [RouterLink],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <section class="page-heading workspace-heading">
       <div class="workspace-title-block workspace-welcome">
